@@ -686,7 +686,24 @@ wire tap_reset, tap_wrreq, tap_wrfull, tap_finish, tap_loaded;
 wire tap_autoplay;
 wire [1:0] tap_version;
 wire cass_sense, key_play;
+wire cass_motor, cass_read, cass_aud, tape_led;
 
+// Recovery diagnostic: remove the cassette transport and its HPS wait
+// signal from the synthesized netlist; the scaler still uses HPS DDR.
+`ifdef CH96_NO_TAP
+assign DDRAM_BURSTCNT = 8'd1;
+assign DDRAM_ADDR = TAP_DDR_BASE;
+assign DDRAM_RD = 1'b0;
+assign DDRAM_WE = 1'b0;
+assign DDRAM_DIN = 64'd0;
+assign DDRAM_BE = 8'd0;
+assign ioctl_wait = 1'b0;
+assign tap_loaded = 1'b0;
+assign tape_led = 1'b0;
+assign cass_sense = 1'b1;
+assign cass_read = 1'b1;
+assign cass_aud = 1'b0;
+`else
 ddram #(.BASE_WORD_ADDR(TAP_DDR_BASE)) ddram
 (
     .*,
@@ -727,12 +744,10 @@ tap_buffer tap_buffer
 
 reg [26:0] act_cnt = 0;
 always @(posedge clk_sys) act_cnt <= act_cnt + (cass_sense ? 4'd1 : 4'd8);
-wire tape_led = tap_loaded && (act_cnt[26] ? ((cass_sense | ~cass_motor) && act_cnt[25:18] > act_cnt[7:0]) : act_cnt[25:18] <= act_cnt[7:0]);
+assign tape_led = tap_loaded && (act_cnt[26] ? ((cass_sense | ~cass_motor) && act_cnt[25:18] > act_cnt[7:0]) : act_cnt[25:18] <= act_cnt[7:0]);
 
-wire cass_motor;
 wire cass_run;
-wire cass_read;
-wire cass_aud = cass_read & status[17] & ~cass_sense & ~cass_motor;
+assign cass_aud = cass_read & status[17] & ~cass_sense & ~cass_motor;
 
 c1530 c1530
 (
@@ -755,6 +770,8 @@ c1530 c1530
 	.cass_run(cass_run),
 	.ear_input(1'b0)
 );
+
+`endif // CH96_NO_TAP
 
 wire tape_adc, tape_adc_act;
 `ifdef MISTER_CHAMELEON96

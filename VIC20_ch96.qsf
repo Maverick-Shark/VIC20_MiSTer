@@ -61,6 +61,9 @@ set_global_assignment -name VERILOG_MACRO "MISTER_CHAMELEON96=1"
 # Optional debug builds: uncomment ONE and rebuild. Normal build keeps PAL/NTSC.
 #set_global_assignment -name VERILOG_MACRO "CH96_FIXED_PAL=1"
 #set_global_assignment -name VERILOG_MACRO "CH96_VIDEO_TEST=1"
+# Optional independent diagnostics; may be combined with either clock mode.
+#set_global_assignment -name VERILOG_MACRO "CH96_NO_TAP=1"
+#set_global_assignment -name VERILOG_MACRO "MISTER_SMALL_VBUF=1"
 #set_global_assignment -name VERILOG_MACRO "PSRAM_CHAMELEON96=1"
 # Fan PWM is not connected in the reference wrapper.
 
