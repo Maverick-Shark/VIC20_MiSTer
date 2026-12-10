@@ -329,7 +329,7 @@ wire [10:0] ps2_key;
 wire        ioctl_download;
 wire  [7:0] ioctl_index;
 wire        ioctl_wr;
-reg         ioctl_wait;
+wire        ioctl_wait;
 wire [24:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
 wire [31:0] ioctl_file_ext;
@@ -730,85 +730,60 @@ assign USER_OUT[6] = 1;
 /////////////////////////////////////////////////
 
 assign DDRAM_CLK = clk_sys;
-ddram ddram
+`ifdef MISTER_CHAMELEON96
+// 32 MiB reserved TAP region; verify the Chameleon96 Linux no-map layout.
+localparam [28:0] TAP_DDR_BASE = 29'h03400000; // physical 0x1A000000
+`else
+localparam [28:0] TAP_DDR_BASE = 29'h06000000; // MiSTer 0x30000000
+`endif
+
+wire [24:0] tap_mem_addr;
+wire [7:0] tap_mem_din, tap_data, tap_fifo_data;
+wire tap_wr, tap_rd, tap_data_ready;
+wire tap_reset, tap_wrreq, tap_wrfull, tap_finish, tap_loaded;
+wire tap_autoplay;
+wire [1:0] tap_version;
+wire cass_sense, key_play;
+
+ddram #(.BASE_WORD_ADDR(TAP_DDR_BASE)) ddram
 (
-	.*,
-	.addr((ioctl_download & load_tap) ? ioctl_addr : tap_play_addr),
-	.dout(tap_data),
-	.din(ioctl_dout),
-	.we(tap_wr),
-	.rd(tap_rd),
-	.ready(tap_data_ready)
+    .*,
+    .addr(tap_mem_addr),
+    .dout(tap_data),
+    .din(tap_mem_din),
+    .we(tap_wr),
+    .rd(tap_rd),
+    .ready(tap_data_ready)
 );
 
-reg tap_wr;
-reg [1:0] tap_version;
-always @(posedge clk_sys) begin
-	reg old_reset;
+tap_buffer tap_buffer
+(
+    .clk(clk_sys),
+    .reset(reset),
+    .unload(status[18]),
+    .download(ioctl_download & load_tap),
+    .host_wr(ioctl_wr),
+    .host_addr({2'b00,ioctl_addr}),
+    .host_data(ioctl_dout),
+    .host_wait(ioctl_wait),
+    .autoplay_enable(~status[22]),
+    .autoplay(tap_autoplay),
+    .tap_version(tap_version),
+    .loaded(tap_loaded),
+    .mem_addr(tap_mem_addr),
+    .mem_din(tap_mem_din),
+    .mem_we(tap_wr),
+    .mem_rd(tap_rd),
+    .mem_dout(tap_data),
+    .mem_ready(tap_data_ready),
+    .fifo_reset(tap_reset),
+    .fifo_full(tap_wrfull),
+    .fifo_error(tap_finish),
+    .fifo_data(tap_fifo_data),
+    .fifo_wrreq(tap_wrreq)
+);
 
-	old_reset <= reset;
-	if(~old_reset && reset) ioctl_wait <= 0;
-
-	tap_wr <= 0;
-	if(ioctl_wr & load_tap) begin
-		ioctl_wait <= 1;
-		tap_wr <= 1;
-		if (ioctl_addr == 'h0C) tap_version <= ioctl_dout[1:0];
-	end
-	else if(~tap_wr & ioctl_wait & tap_data_ready) begin
-		ioctl_wait <= 0;
-	end
-end
-
-reg        tap_rd;
-wire       tap_finish;
-reg [24:0] tap_play_addr;
-reg [24:0] tap_last_addr;
-wire [7:0] tap_data;
-wire       tap_data_ready;
-wire       tap_reset = reset | (ioctl_download & load_tap) | status[18] | tap_finish | (cass_run & ((tap_last_addr - tap_play_addr) < 80));
-reg        tap_wrreq;
-wire       tap_wrfull;
-wire       tap_loaded = (tap_play_addr < tap_last_addr);
-wire       cass_sense;
-wire       key_play;
-reg        tap_autoplay = 0;
-
-always @(posedge clk_sys) begin
-	reg tap_cycle = 0;
-
-	if(tap_reset) begin
-		//C1530 module requires one more byte at the end due to fifo early check.
-		tap_last_addr <= (ioctl_download & load_tap) ? ioctl_addr+2'd2 : 25'd0;
-		tap_play_addr <= 0;
-		tap_rd <= 0;
-		tap_cycle <= 0;
-		tap_autoplay <= ioctl_download & load_tap & ~status[22];
-	end
-	else begin
-		tap_rd <= 0;
-		tap_wrreq <= 0;
-		tap_autoplay <= 0;
-
-		if(~tap_rd & ~tap_wrreq) begin
-			if(tap_cycle) begin
-				if(tap_data_ready) begin
-					tap_play_addr <= tap_play_addr + 1'd1;
-					tap_cycle <= 0;
-					tap_wrreq <= 1;
-				end
-			end
-			else begin
-				if(~tap_wrfull & tap_loaded) begin
-					tap_rd <= 1;
-					tap_cycle <= 1;
-				end
-			end
-		end
-	end
-end
-
-reg [26:0] act_cnt;
+reg [26:0] act_cnt = 0;
 always @(posedge clk_sys) act_cnt <= act_cnt + (cass_sense ? 4'd1 : 4'd8);
 wire tape_led = tap_loaded && (act_cnt[26] ? ((cass_sense | ~cass_motor) && act_cnt[25:18] > act_cnt[7:0]) : act_cnt[25:18] <= act_cnt[7:0]);
 
@@ -822,20 +797,21 @@ c1530 c1530
 	.clk32(clk_sys),
 	.restart_tape(tap_reset),
 	
-	.wav_mode(0),
+	.wav_mode(1'b0),
 	.tap_version(tap_version),
 
-	.host_tap_in(tap_data),
+	.host_tap_in(tap_fifo_data),
 	.host_tap_wrreq(tap_wrreq),
 	.tap_fifo_wrfull(tap_wrfull),
 	.tap_fifo_error(tap_finish),
 
 	.osd_play_stop_toggle(status[16]|key_play|tap_autoplay),
 	.cass_motor(cass_motor),
+	.cass_write(1'b0),
 	.cass_sense(cass_sense),
 	.cass_read(cass_read),
 	.cass_run(cass_run),
-	.ear_input(0)
+	.ear_input(1'b0)
 );
 
 wire tape_adc, tape_adc_act;
