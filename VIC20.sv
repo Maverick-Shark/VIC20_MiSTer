@@ -21,157 +21,7 @@
 
 module emu
 (
-	//Master input clock
-	input         CLK_50M,
-
-	//Async reset from top-level module.
-	//Can be used as initial reset.
-	input         RESET,
-
-	//Must be passed to hps_io module
-	inout  [48:0] HPS_BUS,
-
-	//Base video clock. Usually equals to CLK_SYS.
-	output        CLK_VIDEO,
-
-	//Multiple resolutions are supported using different CE_PIXEL rates.
-	//Must be based on CLK_VIDEO
-	output        CE_PIXEL,
-
-	//Video aspect ratio for HDMI. Most retro systems have ratio 4:3.
-	//if VIDEO_ARX[12] or VIDEO_ARY[12] is set then [11:0] contains scaled size instead of aspect ratio.
-	output [12:0] VIDEO_ARX,
-	output [12:0] VIDEO_ARY,
-
-	output  [7:0] VGA_R,
-	output  [7:0] VGA_G,
-	output  [7:0] VGA_B,
-	output        VGA_HS,
-	output        VGA_VS,
-	output        VGA_DE,    // = ~(VBlank | HBlank)
-	output        VGA_F1,
-	output [1:0]  VGA_SL,
-	output        VGA_SCALER, // Force VGA scaler
-	output        VGA_DISABLE, // analog out is off
-
-	input  [11:0] HDMI_WIDTH,
-	input  [11:0] HDMI_HEIGHT,
-	output        HDMI_FREEZE,
-
-`ifdef MISTER_FB
-	// Use framebuffer in DDRAM
-	// FB_FORMAT:
-	//    [2:0] : 011=8bpp(palette) 100=16bpp 101=24bpp 110=32bpp
-	//    [3]   : 0=16bits 565 1=16bits 1555
-	//    [4]   : 0=RGB  1=BGR (for 16/24/32 modes)
-	//
-	// FB_STRIDE either 0 (rounded to 256 bytes) or multiple of pixel size (in bytes)
-	output        FB_EN,
-	output  [4:0] FB_FORMAT,
-	output [11:0] FB_WIDTH,
-	output [11:0] FB_HEIGHT,
-	output [31:0] FB_BASE,
-	output [13:0] FB_STRIDE,
-	input         FB_VBL,
-	input         FB_LL,
-	output        FB_FORCE_BLANK,
-
-`ifdef MISTER_FB_PALETTE
-	// Palette control for 8bit modes.
-	// Ignored for other video modes.
-	output        FB_PAL_CLK,
-	output  [7:0] FB_PAL_ADDR,
-	output [23:0] FB_PAL_DOUT,
-	input  [23:0] FB_PAL_DIN,
-	output        FB_PAL_WR,
-`endif
-`endif
-
-	output        LED_USER,  // 1 - ON, 0 - OFF.
-
-	// b[1]: 0 - LED status is system status OR'd with b[0]
-	//       1 - LED status is controled solely by b[0]
-	// hint: supply 2'b00 to let the system control the LED.
-	output  [1:0] LED_POWER,
-	output  [1:0] LED_DISK,
-
-	// I/O board button press simulation (active high)
-	// b[1]: user button
-	// b[0]: osd button
-	output  [1:0] BUTTONS,
-
-	input         CLK_AUDIO, // 24.576 MHz
-	output [15:0] AUDIO_L,
-	output [15:0] AUDIO_R,
-	output        AUDIO_S,   // 1 - signed audio samples, 0 - unsigned
-	output  [1:0] AUDIO_MIX, // 0 - no mix, 1 - 25%, 2 - 50%, 3 - 100% (mono)
-
-	//ADC
-	inout   [3:0] ADC_BUS,
-
-	//SD-SPI
-	output        SD_SCK,
-	output        SD_MOSI,
-	input         SD_MISO,
-	output        SD_CS,
-	input         SD_CD,
-
-	//High latency DDR3 RAM interface
-	//Use for non-critical time purposes
-	output        DDRAM_CLK,
-	input         DDRAM_BUSY,
-	output  [7:0] DDRAM_BURSTCNT,
-	output [28:0] DDRAM_ADDR,
-	input  [63:0] DDRAM_DOUT,
-	input         DDRAM_DOUT_READY,
-	output        DDRAM_RD,
-	output [63:0] DDRAM_DIN,
-	output  [7:0] DDRAM_BE,
-	output        DDRAM_WE,
-
-	//SDRAM interface with lower latency
-	output        SDRAM_CLK,
-	output        SDRAM_CKE,
-	output [12:0] SDRAM_A,
-	output  [1:0] SDRAM_BA,
-	inout  [15:0] SDRAM_DQ,
-	output        SDRAM_DQML,
-	output        SDRAM_DQMH,
-	output        SDRAM_nCS,
-	output        SDRAM_nCAS,
-	output        SDRAM_nRAS,
-	output        SDRAM_nWE,
-
-`ifdef MISTER_DUAL_SDRAM
-	//Secondary SDRAM
-	//Set all output SDRAM_* signals to Z ASAP if SDRAM2_EN is 0
-	input         SDRAM2_EN,
-	output        SDRAM2_CLK,
-	output [12:0] SDRAM2_A,
-	output  [1:0] SDRAM2_BA,
-	inout  [15:0] SDRAM2_DQ,
-	output        SDRAM2_nCS,
-	output        SDRAM2_nCAS,
-	output        SDRAM2_nRAS,
-	output        SDRAM2_nWE,
-`endif
-
-	input         UART_CTS,
-	output        UART_RTS,
-	input         UART_RXD,
-	output        UART_TXD,
-	output        UART_DTR,
-	input         UART_DSR,
-
-	// Open-drain User port.
-	// 0 - D+/RX
-	// 1 - D-/TX
-	// 2..6 - USR2..USR6
-	// Set USER_OUT to 1 to read from USER_IN.
-	input   [6:0] USER_IN,
-	output  [6:0] USER_OUT,
-
-	input         OSD_STATUS
+	`include "sys/emu_ports.vh"
 );
 
 assign {UART_RTS, UART_TXD, UART_DTR} = 0;
@@ -185,6 +35,8 @@ assign BUTTONS   = 0;
 assign VGA_SCALER= 0;
 assign VGA_DISABLE = 0;
 assign HDMI_FREEZE = 0;
+assign HDMI_BLACKOUT = 0;
+assign HDMI_BOB_DEINT = 0;
 
 // Status Bit Map:
 //              Upper                          Lower
@@ -320,17 +172,17 @@ end
 
 /////////////////  HPS  ///////////////////////////
 
-wire [31:0] status;
+wire [127:0] status;
 wire  [1:0] buttons;
 
-wire [15:0] joya, joyb;
+wire [31:0] joya, joyb;
 wire [10:0] ps2_key;
 
 wire        ioctl_download;
-wire  [7:0] ioctl_index;
+wire [15:0] ioctl_index;
 wire        ioctl_wr;
 wire        ioctl_wait;
-wire [24:0] ioctl_addr;
+wire [26:0] ioctl_addr; // preserve range checks before narrowing
 wire  [7:0] ioctl_dout;
 wire [31:0] ioctl_file_ext;
 wire        forced_scandoubler;
@@ -346,9 +198,13 @@ wire  [7:0] sd_buff_din[2];
 wire        sd_buff_wr;
 wire  [1:0] img_mounted;
 wire        img_readonly;
-wire [31:0] img_size;
+wire [63:0] img_size;
+wire [31:0] drive_img_size = (|img_size[63:32]) ? 32'd0 : img_size[31:0];
 
 wire [21:0] gamma_bus;
+wire [35:0] ext_bus;
+assign ext_bus[32] = 1'b0;
+assign ext_bus[15:0] = 16'd0;
 
 hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 (
@@ -357,7 +213,14 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({tap_loaded,en1080p,|vcrop,1'b0}),
+	.status_in(128'd0),
+	.status_set(1'b0),
+	.info_req(1'b0),
+	.info(8'd0),
+	.video_rotated(1'b0),
+	.new_vmode(1'b0),
+	.EXT_BUS(ext_bus),
+	.status_menumask({12'd0,tap_loaded,en1080p,|vcrop,1'b0}),
 	.forced_scandoubler(forced_scandoubler),
 	.gamma_bus(gamma_bus),
 
@@ -365,6 +228,9 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
+	.ioctl_upload_req(1'b0),
+	.ioctl_upload_index(8'd0),
+	.ioctl_din(8'd0),
 	.ioctl_wr(ioctl_wr),
 	.ioctl_addr(ioctl_addr),
 	.ioctl_dout(ioctl_dout),
@@ -480,7 +346,7 @@ end
 
 ///////////////////////////////////////////////////
 
-wire [15:0] joy = joya | joyb;
+wire [15:0] joy = joya[15:0] | joyb[15:0];
 
 reg [10:0] v20_key;
 always @(posedge clk_sys) begin
@@ -570,7 +436,8 @@ always @(posedge CLK_VIDEO) begin
 end
 
 
-wire [3:0] R,G,B;
+wire [7:0] clean_r,clean_g,clean_b;
+wire [3:0] R = clean_r[7:4], G = clean_g[7:4], B = clean_b[7:4];
 wire VSync,HSync,HBlank,VBlank;
 
 reg hs_o, vs_o;
@@ -586,9 +453,12 @@ video_cleaner video_cleaner
 	.clk_vid(CLK_VIDEO),
 	.ce_pix(ce_pix),
 
-	.R(r),
-	.G(g),
-	.B(b),
+	.R({r,r}),
+	.G({g,g}),
+	.B({b,b}),
+	.DE_in(~(hblank | vblank)),
+	.interlace(1'b0),
+	.f1(1'b0),
 
 	.HSync(hs_o),
 	.VSync(vs_o),
@@ -596,9 +466,9 @@ video_cleaner video_cleaner
 	.VBlank(vblank),
 
 	// video output signals
-	.VGA_R(R),
-	.VGA_G(G),
-	.VGA_B(B),
+	.VGA_R(clean_r),
+	.VGA_G(clean_g),
+	.VGA_B(clean_b),
 	.VGA_VS(VSync),
 	.VGA_HS(HSync),
 
@@ -635,9 +505,9 @@ video_freak video_freak
 	.VGA_DE_IN(vga_de),
 	.ARX((!ar) ? ((wide & pal) ? 12'd330 : (wide & ~pal) ? 12'd390 : 12'd400) : (ar - 1'd1)),
 	.ARY((!ar) ? 12'd300 : 12'd0),
-	.CROP_SIZE(vcrop_en ? vcrop : 10'd0),
-	.CROP_OFF(0),
-	.SCALE(status[26:25])
+	.CROP_SIZE(vcrop_en ? {2'b0,vcrop} : 12'd0),
+	.CROP_OFF(5'd0),
+	.SCALE({1'b0,status[26:25]})
 );
 
 video_mixer #(256, 1, 1) mixer
@@ -664,7 +534,7 @@ c1541_multi #(.PARPORT(0)) c1541
 
 	.img_mounted(img_mounted),
 	.img_readonly(img_readonly),
-	.img_size(img_size),
+	.img_size(drive_img_size),
 
 	.gcr_mode(2'b11),
 
@@ -690,14 +560,14 @@ c1541_multi #(.PARPORT(0)) c1541
 	
 	.rom_addr(ioctl_addr[13:0]),
 	.rom_data(ioctl_dout),
-	.rom_wr(ioctl_wr && (ioctl_addr[24:14] == 0) && load_rom),
+	.rom_wr(ioctl_wr && (ioctl_addr[26:14] == 0) && load_rom),
 	.rom_std(rom_std)
 );
 
 reg [1:0] drive_mounted = 0;
 always @(posedge clk_sys) begin 
-	if(img_mounted[0]) drive_mounted[0] <= |img_size;
-	if(img_mounted[1]) drive_mounted[1] <= |img_size;
+	if(img_mounted[0]) drive_mounted[0] <= |drive_img_size;
+	if(img_mounted[1]) drive_mounted[1] <= |drive_img_size;
 end
 
 reg ce_c1541;
@@ -715,7 +585,11 @@ always @(negedge clk_sys) begin
 	end
 end
 
+`ifdef MISTER_CHAMELEON96
+wire ext_iec_en   = 1'b0; // board has no external IEC pins
+`else
 wire ext_iec_en   = status[21];
+`endif
 wire ext_iec_clk  = USER_IN[2] | ~ext_iec_en;
 wire ext_iec_data = USER_IN[4] | ~ext_iec_en;
 
@@ -763,7 +637,7 @@ tap_buffer tap_buffer
     .unload(status[18]),
     .download(ioctl_download & load_tap),
     .host_wr(ioctl_wr),
-    .host_addr({2'b00,ioctl_addr}),
+    .host_addr(ioctl_addr),
     .host_data(ioctl_dout),
     .host_wait(ioctl_wait),
     .autoplay_enable(~status[22]),
@@ -815,6 +689,10 @@ c1530 c1530
 );
 
 wire tape_adc, tape_adc_act;
+`ifdef MISTER_CHAMELEON96
+assign tape_adc = 1'b0;
+assign tape_adc_act = 1'b0;
+`else
 ltc2308_tape #(.CLK_RATE(35468944)) ltc2308_tape
 (
   .clk(clk_sys),
@@ -822,5 +700,6 @@ ltc2308_tape #(.CLK_RATE(35468944)) ltc2308_tape
   .dout(tape_adc),
   .active(tape_adc_act)
 );
+`endif
 
 endmodule
