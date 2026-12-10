@@ -11,7 +11,8 @@ module pll (
 		output wire        outclk_0,          //           outclk0.clk
 		output wire        outclk_1,          //           outclk1.clk
 		input  wire [63:0] reconfig_to_pll,   //   reconfig_to_pll.reconfig_to_pll
-		output wire [63:0] reconfig_from_pll  // reconfig_from_pll.reconfig_from_pll
+		output wire [63:0] reconfig_from_pll, // reconfig_from_pll.reconfig_from_pll
+		output wire        locked
 	);
 
 	pll_0002 pll_inst (
@@ -21,7 +22,7 @@ module pll (
 		.outclk_1          (outclk_1),          //           outclk1.clk
 		.reconfig_to_pll   (reconfig_to_pll),   //   reconfig_to_pll.reconfig_to_pll
 		.reconfig_from_pll (reconfig_from_pll), // reconfig_from_pll.reconfig_from_pll
-		.locked            ()                   //       (terminated)
+		.locked            (locked)
 	);
 
 endmodule
@@ -64,7 +65,7 @@ endmodule
 // Retrieval info: 	<generic name="gui_feedback_clock" value="Global Clock" />
 // Retrieval info: 	<generic name="gui_fractional_cout" value="32" />
 // Retrieval info: 	<generic name="gui_dsm_out_sel" value="1st_order" />
-// Retrieval info: 	<generic name="gui_use_locked" value="false" />
+// Retrieval info: 	<generic name="gui_use_locked" value="true" />
 // Retrieval info: 	<generic name="gui_en_adv_params" value="true" />
 // Retrieval info: 	<generic name="gui_number_of_clocks" value="2" />
 // Retrieval info: 	<generic name="gui_multiply_factor" value="9" />

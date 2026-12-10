@@ -93,73 +93,103 @@ wire load_rom = (ioctl_index == 'h06);
 
 /////////////////  CLOCKS  ////////////////////////
 
-wire pal = ~status[14];
-
+// The generated PLL starts in PAL. Do not reprogram it during power-up
+// merely because the HPS status register has not yet been received.
 wire clk_sys;
+wire pll_locked;
+wire [63:0] reconfig_to_pll, reconfig_from_pll;
 pll pll
 (
-	.refclk(CLK_50M),
-	.reconfig_to_pll(reconfig_to_pll),
-	.reconfig_from_pll(reconfig_from_pll),
-	.outclk_0(clk_sys),
-	.outclk_1(CLK_VIDEO)
+    .refclk(CLK_50M),
+    .rst(1'b0), // keep HPS communication clock independent of core RESET
+    .locked(pll_locked),
+    .reconfig_to_pll(reconfig_to_pll),
+    .reconfig_from_pll(reconfig_from_pll),
+    .outclk_0(clk_sys),
+    .outclk_1(CLK_VIDEO)
 );
 
-wire [63:0] reconfig_to_pll;
-wire [63:0] reconfig_from_pll;
-wire        cfg_waitrequest;
-reg         cfg_write;
-reg   [5:0] cfg_address;
-reg  [31:0] cfg_data;
+wire cfg_waitrequest;
+localparam [2:0] CFG_IDLE=0, CFG_MODE=1, CFG_FRAC=2,
+                 CFG_START=3, CFG_SETTLE=4;
+reg [2:0] cfg_state = CFG_IDLE;
+reg target_pal = 1'b1;
+reg active_pal = 1'b1;
+reg [15:0] settle_count = 0;
+reg req_pal_meta = 1'b1, req_pal_sync = 1'b1;
+reg lock_meta = 1'b0, lock_sync = 1'b0;
+
+`ifdef CH96_VIDEO_TEST
+wire requested_pal = 1'b1;
+`elsif CH96_FIXED_PAL
+wire requested_pal = 1'b1;
+`else
+wire requested_pal = ~status[14];
+`endif
+
+wire cfg_write = (cfg_state == CFG_MODE) || (cfg_state == CFG_FRAC) ||
+                 (cfg_state == CFG_START);
+wire [5:0] cfg_address = (cfg_state == CFG_FRAC) ? 6'd7 :
+                        (cfg_state == CFG_START) ? 6'd2 : 6'd0;
+wire [31:0] cfg_data = (cfg_state == CFG_FRAC) ?
+                      (target_pal ? 32'd3999921597 : 32'd702796321) : 32'd0;
 
 pll_cfg pll_cfg
 (
-	.mgmt_clk(CLK_50M),
-	.mgmt_reset(0),
-	.mgmt_waitrequest(cfg_waitrequest),
-	.mgmt_read(0),
-	.mgmt_readdata(),
-	.mgmt_write(cfg_write),
-	.mgmt_address(cfg_address),
-	.mgmt_writedata(cfg_data),
-	.reconfig_to_pll(reconfig_to_pll),
-	.reconfig_from_pll(reconfig_from_pll)
+    .mgmt_clk(CLK_50M),
+    .mgmt_reset(1'b0),
+    .mgmt_waitrequest(cfg_waitrequest),
+    .mgmt_read(1'b0),
+    .mgmt_readdata(),
+    .mgmt_write(cfg_write),
+    .mgmt_address(cfg_address),
+    .mgmt_writedata(cfg_data),
+    .reconfig_to_pll(reconfig_to_pll),
+    .reconfig_from_pll(reconfig_from_pll)
 );
 
-reg tv_reset = 0;
 always @(posedge CLK_50M) begin
-	reg pald = 0, pald2 = 0;
-	reg [2:0] state = 0;
+    req_pal_meta <= requested_pal;
+    req_pal_sync <= req_pal_meta;
+    lock_meta <= pll_locked;
+    lock_sync <= lock_meta;
 
-	pald  <= pal;
-	pald2 <= pald;
-
-	cfg_write <= 0;
-	if(pald2 != pald) state <= 1;
-
-	if(!cfg_waitrequest) begin
-		if(state) state<=state+1'd1;
-		case(state)
-			0: tv_reset <= 0;
-			1: begin
-					tv_reset <= 1;
-					cfg_address <= 0;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-			3: begin
-					cfg_address <= 7;
-					cfg_data <= pald2 ? 3999921597 : 702796321;
-					cfg_write <= 1;
-				end
-			5: begin
-					cfg_address <= 2;
-					cfg_data <= 0;
-					cfg_write <= 1;
-				end
-		endcase
-	end
+    case (cfg_state)
+        CFG_IDLE: if (lock_sync && req_pal_sync != active_pal) begin
+            target_pal <= req_pal_sync;
+            cfg_state <= CFG_MODE;
+        end
+        CFG_MODE:  if (!cfg_waitrequest) cfg_state <= CFG_FRAC;
+        CFG_FRAC:  if (!cfg_waitrequest) cfg_state <= CFG_START;
+        CFG_START: if (!cfg_waitrequest) begin
+            settle_count <= 0;
+            cfg_state <= CFG_SETTLE;
+        end
+        CFG_SETTLE: begin
+            if (!lock_sync || cfg_waitrequest) settle_count <= 0;
+            else if (&settle_count) begin
+                active_pal <= target_pal;
+                cfg_state <= CFG_IDLE;
+            end else settle_count <= settle_count + 1'b1;
+        end
+        default: cfg_state <= CFG_IDLE;
+    endcase
 end
+
+// Release the emulated machine only after its clock is stable. This
+// does not reset hps_io or gate the HPS bus clock.
+wire clock_unstable = !pll_locked || (cfg_state != CFG_IDLE);
+reg [9:0] boot_count = 0;
+reg pal_meta = 1'b1, pal = 1'b1;
+always @(posedge clk_sys) begin
+    pal_meta <= active_pal;
+    pal <= pal_meta;
+end
+always @(posedge clk_sys or posedge clock_unstable) begin
+    if (clock_unstable) boot_count <= 0;
+    else if (!(&boot_count)) boot_count <= boot_count + 1'b1;
+end
+wire tv_reset = !(&boot_count);
 
 reg v20_en = 0;
 always @(negedge clk_sys) begin
@@ -256,7 +286,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 
 /////////////////  RESET  /////////////////////////
 
-wire sys_reset = RESET | status[0] | buttons[1];
+wire sys_reset = RESET | status[0] | buttons[1] | tv_reset;
 wire reset = sys_reset | cart_reset;
 
 ////////////////  LOADING  ////////////////////////
@@ -356,7 +386,7 @@ always @(posedge clk_sys) begin
 	v20_key <= key;
 end
 
-reg rom_std;
+reg rom_std = 1'b1;
 always @(posedge clk_sys) if(reset) rom_std <= status[15];
 
 VIC20 VIC20
@@ -427,12 +457,42 @@ wire ce_sd;
 assign VGA_F1 = 0;
 assign VGA_SL = sl[1:0];
 
-reg ce_pix;
+// Sample the related PLL clock's pixel enable. The original VIC-I
+// supplies a one-clk_sys enable, wide enough for the 2x video clock.
+wire source_ce, source_hs, source_vs, source_hblank, source_vblank;
+wire [3:0] source_r, source_g, source_b;
+`ifdef CH96_VIDEO_TEST
+// Independent 284x312 PAL raster, 4.433618 MHz pixel rate.
+// Uses the same video mixer, scaler, HPS and OSD as normal operation.
+reg [3:0] test_div = 0;
+reg [8:0] test_x = 0, test_y = 0;
 always @(posedge CLK_VIDEO) begin
-	reg old_ce;
-	
-	old_ce <= i_ce_pix;
-	ce_pix <= ~old_ce & i_ce_pix;
+    test_div <= test_div + 1'b1;
+    if (&test_div) begin
+        if (test_x == 9'd283) begin
+            test_x <= 0;
+            test_y <= (test_y == 9'd311) ? 9'd0 : test_y + 1'b1;
+        end else test_x <= test_x + 1'b1;
+    end
+end
+assign source_ce = &test_div;
+assign source_hs = (test_x >= 9'd20); // active low like VIC20 outputs
+assign source_vs = (test_y >= 9'd4);
+assign source_hblank = (test_x < 9'd44 || test_x >= 9'd272);
+assign source_vblank = (test_y < 9'd28 || test_y >= 9'd308);
+assign source_r = {4{test_x[7]}};
+assign source_g = {4{test_x[6]}};
+assign source_b = {4{test_x[5]}};
+`else
+assign {source_ce,source_hs,source_vs,source_hblank,source_vblank} =
+       {i_ce_pix,hs,vs,hblank,vblank};
+assign {source_r,source_g,source_b} = {r,g,b};
+`endif
+reg ce_pix = 0;
+reg old_ce = 0;
+always @(posedge CLK_VIDEO) begin
+    old_ce <= source_ce;
+    ce_pix <= ~old_ce & source_ce;
 end
 
 
@@ -440,11 +500,11 @@ wire [7:0] clean_r,clean_g,clean_b;
 wire [3:0] R = clean_r[7:4], G = clean_g[7:4], B = clean_b[7:4];
 wire VSync,HSync,HBlank,VBlank;
 
-reg hs_o, vs_o;
+reg hs_o = 0, vs_o = 0;
 always @(posedge CLK_VIDEO) begin
 	if(ce_pix) begin
-		hs_o <= ~hs;
-		if(~hs_o & ~hs) vs_o <= ~vs;
+		hs_o <= ~source_hs;
+		if(~hs_o & ~source_hs) vs_o <= ~source_vs;
 	end
 end
 
@@ -453,17 +513,17 @@ video_cleaner video_cleaner
 	.clk_vid(CLK_VIDEO),
 	.ce_pix(ce_pix),
 
-	.R({r,r}),
-	.G({g,g}),
-	.B({b,b}),
-	.DE_in(~(hblank | vblank)),
+	.R({source_r,source_r}),
+	.G({source_g,source_g}),
+	.B({source_b,source_b}),
+	.DE_in(~(source_hblank | source_vblank)),
 	.interlace(1'b0),
 	.f1(1'b0),
 
 	.HSync(hs_o),
 	.VSync(vs_o),
-	.HBlank(hblank),
-	.VBlank(vblank),
+	.HBlank(source_hblank),
+	.VBlank(source_vblank),
 
 	// video output signals
 	.VGA_R(clean_r),
@@ -477,8 +537,8 @@ video_cleaner video_cleaner
 	.VBlank_out(VBlank)
 ); 
 
-reg [9:0] vcrop;
-reg wide;
+reg [9:0] vcrop = 0;
+reg wide = 0;
 always @(posedge CLK_VIDEO) begin
 	vcrop <= 0;
 	wide <= 0;
@@ -493,7 +553,7 @@ always @(posedge CLK_VIDEO) begin
 	end
 end
 
-reg en1080p;
+reg en1080p = 0;
 always @(posedge CLK_VIDEO) en1080p <= (HDMI_WIDTH == 1920) && (HDMI_HEIGHT == 1080);
 
 wire [1:0] ar = status[20:19];
@@ -512,11 +572,19 @@ video_freak video_freak
 
 video_mixer #(256, 1, 1) mixer
 (
-	.*,
-	.hq2x(scale == 1),
-	.scandoubler(scale || forced_scandoubler),
-	.freeze_sync(),
-	.VGA_DE(vga_de)
+    .CLK_VIDEO(CLK_VIDEO),
+    .ce_pix(ce_pix),
+    .CE_PIXEL(CE_PIXEL),
+    .R(R), .G(G), .B(B),
+    .HSync(HSync), .VSync(VSync),
+    .HBlank(HBlank), .VBlank(VBlank),
+    .gamma_bus(gamma_bus),
+    .hq2x(scale == 1),
+    .scandoubler(scale || forced_scandoubler),
+    .HDMI_FREEZE(HDMI_FREEZE),
+    .freeze_sync(),
+    .VGA_R(VGA_R), .VGA_G(VGA_G), .VGA_B(VGA_B),
+    .VGA_HS(VGA_HS), .VGA_VS(VGA_VS), .VGA_DE(vga_de)
 );
 
 ///////////////////////////////////////////////////

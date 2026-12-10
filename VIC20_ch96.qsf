@@ -58,6 +58,9 @@ set_global_assignment -name SEED 1
 # the spi atom and alsa.sv.
 set_global_assignment -name VERILOG_MACRO "MISTER_DISABLE_ALSA=1"
 set_global_assignment -name VERILOG_MACRO "MISTER_CHAMELEON96=1"
+# Optional debug builds: uncomment ONE and rebuild. Normal build keeps PAL/NTSC.
+#set_global_assignment -name VERILOG_MACRO "CH96_FIXED_PAL=1"
+#set_global_assignment -name VERILOG_MACRO "CH96_VIDEO_TEST=1"
 #set_global_assignment -name VERILOG_MACRO "PSRAM_CHAMELEON96=1"
 # Fan PWM is not connected in the reference wrapper.
 
