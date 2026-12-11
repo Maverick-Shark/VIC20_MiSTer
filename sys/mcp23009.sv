@@ -53,12 +53,12 @@ always@(posedge clk) begin
 		sd_cd   <= 1;
 	end
 	else begin
-		if(~&init_data[idx]) begin
+		if(~&INIT_DATA[191 - 16*(idx) -: 16]) begin
 			case(state)
 			0:	begin
 					start <= 1;
 					state <= 1;
-					din   <= init_data[idx];
+					din   <= INIT_DATA[191 - 16*(idx) -: 16];
 				end
 			1: if(~ready) state <= 2;
 			2:	begin
@@ -94,8 +94,7 @@ always@(posedge clk) begin
 	end
 end
 
-wire [15:0] init_data[12] = 
-'{
+localparam [191:0] INIT_DATA = {
 	16'h00F8,
 	16'h0138,
 	16'h0200,

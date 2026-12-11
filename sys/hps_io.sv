@@ -235,10 +235,12 @@ video_calc video_calc
 localparam STRLEN = $size(CONF_STR)>>3;
 localparam MAX_W = $clog2((32 > (STRLEN+2)) ? 32 : (STRLEN+2))-1;
 
+reg [MAX_W:0] byte_cnt;
 wire [7:0] conf_byte;
 generate
 	if(CONF_STR_BRAM) begin
-		confstr_rom #(CONF_STR, STRLEN) confstr_rom(.*, .conf_addr(byte_cnt - 1'd1));
+		wire [$clog2(STRLEN+1)-1:0] conf_addr = byte_cnt - 1'b1;
+		confstr_rom #(CONF_STR, STRLEN) confstr_rom(clk_sys, conf_addr, conf_byte);
 	end
 	else begin
 		assign conf_byte = CONF_STR[{(STRLEN - byte_cnt),3'b000} +:8];
@@ -255,7 +257,6 @@ reg [31:0] ps2_key_raw = 0;
 wire       pressed  = (ps2_key_raw[15:8] != 8'hf0);
 wire       extended = (~pressed ? (ps2_key_raw[23:16] == 8'he0) : (ps2_key_raw[15:8] == 8'he0));
 
-reg [MAX_W:0] byte_cnt;
 reg   [3:0] sdn_ack;
 wire [15:0] disk = 16'd1 << io_din[11:8];
 
@@ -1000,7 +1001,7 @@ module confstr_rom #(parameter CONF_STR, STRLEN)
 	output reg [7:0] conf_byte
 );
 
-wire [7:0] rom[STRLEN];
+reg [7:0] rom[STRLEN];
 initial for(int i = 0; i < STRLEN; i++) rom[i] = CONF_STR[((STRLEN-i)*8)-1 -:8];
 always @ (posedge clk_sys) conf_byte <= rom[conf_addr];
 

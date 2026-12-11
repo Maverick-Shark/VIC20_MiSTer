@@ -22,13 +22,12 @@
 // ------------------------------------------
 //
 
-// 8-bit version
-
-module ddram
-(
+// Single outstanding byte access to a 64-bit Avalon-MM DDR port.
+module ddram #(
+	parameter [31:0] BASE = 32'h30000000
+)(
 	input         reset,
 	input         DDRAM_CLK,
-
 	input         DDRAM_BUSY,
 	output  [7:0] DDRAM_BURSTCNT,
 	output [28:0] DDRAM_ADDR,
@@ -39,83 +38,65 @@ module ddram
 	output  [7:0] DDRAM_BE,
 	output        DDRAM_WE,
 
-	input  [27:0] addr,        // 256MB at the end of 1GB
-	output  [7:0] dout,        // data output to cpu
-	input   [7:0] din,         // data input from cpu
-	input         we,          // cpu requests write
-	input         rd,          // cpu requests read
-	output        ready        // dout is valid. Ready to accept new read/write.
+	input  [24:0] addr,
+	output reg [7:0] dout,
+	input   [7:0] din,
+	input         we,
+	input         rd,
+	output        ready
 );
 
+localparam [1:0] IDLE = 0, WRITE_CMD = 1, READ_CMD = 2, READ_DATA = 3;
+reg [1:0] state = IDLE;
+reg [24:0] request_addr;
+reg  [7:0] request_data;
+
+reg [21:0] cache_tag;
+reg [63:0] cache_data;
+reg        cache_valid = 0;
+
 assign DDRAM_BURSTCNT = 1;
-assign DDRAM_BE       = (8'd1<<ram_address[2:0]) | {8{ram_read}};
-assign DDRAM_ADDR     = {4'b0011, ram_address[27:3]}; // RAM at 0x30000000
-assign DDRAM_RD       = ram_read;
-assign DDRAM_DIN      = ram_cache;
-assign DDRAM_WE       = ram_write;
+assign DDRAM_ADDR = BASE[31:3] + {7'd0, request_addr[24:3]};
+assign DDRAM_BE = DDRAM_WE ? (8'd1 << request_addr[2:0]) : 8'hff;
+assign DDRAM_RD = state == READ_CMD;
+assign DDRAM_WE = state == WRITE_CMD;
+assign DDRAM_DIN = {8{request_data}};
+assign ready = state == IDLE;
 
-assign dout = ram_q;
-assign ready = ~busy;
-
-reg  [7:0] ram_q;
-reg [27:0] ram_address;
-reg        ram_read;
-reg [63:0] ram_cache;
-reg        ram_write;
-reg  [7:0] cached;
-reg        busy;
-
-
-always @(posedge DDRAM_CLK)
-begin
-	reg old_rd, old_we;
-	reg old_reset;
-	reg state;
-
-	old_reset <= reset;
-	if(old_reset && ~reset) begin
-		busy   <= 0;
-		state  <= 0;
-		cached <= 0;
-	end
-
-	if(!DDRAM_BUSY)
-	begin
-		ram_write <= 0;
-		ram_read  <= 0;
-		if(state) begin
-			if(DDRAM_DOUT_READY) begin
-				ram_q     <= DDRAM_DOUT[{ram_address[2:0], 3'b000} +:8];
-				ram_cache <= DDRAM_DOUT;
-				cached    <= 8'hFF;
-				state     <= 0;
-				busy      <= 0;
-			end
-		end
-		else begin
-			old_rd <= rd;
-			old_we <= we;
-			busy   <= 0;
-
-			if(~old_we && we) begin
-				ram_cache[{addr[2:0], 3'b000} +:8] <= din;
-				ram_address <= addr;
-				busy        <= 1;
-				ram_write 	<= 1;
-				cached      <= ((ram_address[27:3] == addr[27:3]) ? cached : 8'h00) | (8'd1<<addr[2:0]);
-			end
-			else if(~old_rd && rd) begin
-				if((ram_address[27:3] == addr[27:3]) && (cached & (8'd1<<addr[2:0]))) begin
-					ram_q <= ram_cache[{addr[2:0], 3'b000} +:8];
+always @(posedge DDRAM_CLK) begin
+	if (reset) begin
+		state <= IDLE;
+		cache_valid <= 0;
+	end else begin
+		case (state)
+			IDLE: begin
+				if (we) begin
+					request_addr <= addr;
+					request_data <= din;
+					cache_valid <= 0;
+					state <= WRITE_CMD;
+				end else if (rd) begin
+					if (cache_valid && cache_tag == addr[24:3])
+						dout <= cache_data[{addr[2:0], 3'b000} +: 8];
+					else begin
+						request_addr <= addr;
+						state <= READ_CMD;
+					end
 				end
-				else begin
-					ram_address <= addr;
-					ram_read    <= 1;
-					state       <= 1;
-					cached      <= 0;
-				end
-				busy <= 1;
 			end
+			WRITE_CMD: if (!DDRAM_BUSY) state <= IDLE;
+			READ_CMD: if (!DDRAM_BUSY) state <= READ_DATA;
+			READ_DATA: ;
+		endcase
+
+		// Avalon read responses are independent of waitrequest and can
+		// arrive in the command acceptance cycle.
+		if (DDRAM_DOUT_READY && (state == READ_DATA || (state == READ_CMD && !DDRAM_BUSY))) begin
+			dout <= DDRAM_DOUT[{request_addr[2:0], 3'b000} +: 8];
+			cache_tag <= request_addr[24:3];
+			cache_data <= DDRAM_DOUT;
+			cache_valid <= 1;
+			state <= IDLE;
 		end
 	end
 end

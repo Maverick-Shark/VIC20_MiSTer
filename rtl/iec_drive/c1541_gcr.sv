@@ -61,16 +61,16 @@ wire [7:0] data_body=	(byte_cnt == 0)   ? 8'h07 :
 														  buff_do;
 
 wire [7:0] data = state ? data_body : data_header;
-wire [4:0] gcr_nibble = gcr_lut[nibble ? data[3:0] : data[7:4]];
+wire [4:0] gcr_nibble = GCR_LUT[79 - 5*(nibble ? data[3:0] : data[7:4]) -: 5];
 
-wire [4:0] gcr_lut[16] = '{
+localparam [79:0] GCR_LUT = {
 	5'b01010, 5'b11010, 5'b01001, 5'b11001,
 	5'b01110, 5'b11110, 5'b01101, 5'b11101,
 	5'b10010, 5'b10011, 5'b01011, 5'b11011,
 	5'b10110, 5'b10111, 5'b01111, 5'b10101
 };
 
-wire [3:0] nibble_out;
+reg [3:0] nibble_out;
 always_comb begin
 	case(gcr_nibble_out)
 		5'b01010: nibble_out = 'h0;

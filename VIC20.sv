@@ -19,6 +19,10 @@
 //  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 //============================================================================
 
+`ifdef VIC20_CH96
+`include "ch96/memory.vh"
+`endif
+
 module emu
 (
 	//Master input clock
@@ -220,7 +224,9 @@ parameter CONF_STR = {
 	"O9,ExtRAM $6000(8KB),Off,On;",
 	"OA,ExtRAM $A000(8KB),Off,On;",
 	"-;",
+`ifndef VIC20_CH96
 	"OL,External IEC,Disabled,Enabled;",
+`endif
 	"OB,Cart is writable,No,Yes;", 
 	"-;",
 	"OF,Kernal,Loadable,Standard;",
@@ -233,9 +239,6 @@ parameter CONF_STR = {
 
 wire [4:0] extram = {status[10:6]};
 
-wire load_prg = (ioctl_index == 'h01);
-wire load_crt = (ioctl_index == 'h41);
-wire load_ct  = (ioctl_index == 'h81);
 wire load_tap = (ioctl_index == 'hC1);
 wire load_rom = (ioctl_index == 'h06);
 
@@ -247,6 +250,7 @@ wire clk_sys;
 pll pll
 (
 	.refclk(CLK_50M),
+	.rst(1'b0),
 	.reconfig_to_pll(reconfig_to_pll),
 	.reconfig_from_pll(reconfig_from_pll),
 	.outclk_0(clk_sys),
@@ -320,17 +324,17 @@ end
 
 /////////////////  HPS  ///////////////////////////
 
-wire [31:0] status;
+wire [127:0] status;
 wire  [1:0] buttons;
 
 wire [15:0] joya, joyb;
 wire [10:0] ps2_key;
 
 wire        ioctl_download;
-wire  [7:0] ioctl_index;
+wire [15:0] ioctl_index;
 wire        ioctl_wr;
-reg         ioctl_wait;
-wire [24:0] ioctl_addr;
+wire        ioctl_wait;
+wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
 wire [31:0] ioctl_file_ext;
 wire        forced_scandoubler;
@@ -391,92 +395,30 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 /////////////////  RESET  /////////////////////////
 
 wire sys_reset = RESET | status[0] | buttons[1];
-wire reset = sys_reset | cart_reset;
+wire reset = sys_reset;
 
 ////////////////  LOADING  ////////////////////////
 
-reg  [15:0] dl_addr;
-reg   [7:0] dl_data;
-reg         dl_wr;
-reg         cart_reset = 0;
-reg   [4:0] cart_blk = 0;
+wire [15:0] dl_addr;
+wire [7:0] dl_data;
+wire dl_wr;
+wire [4:0] cart_blk;
 
-always @(posedge clk_sys) begin
-	reg        old_download = 0;
-	reg  [3:0] state = 0;
-	reg [15:0] addr;
-
-	dl_wr <= 0;
-	old_download <= ioctl_download;
-
-	if(ioctl_download && load_prg) begin
-		state <= 0;
-		if(ioctl_wr) begin
-			     if(ioctl_addr == 0) addr[7:0]  <= ioctl_dout;
-			else if(ioctl_addr == 1) addr[15:8] <= ioctl_dout;
-			else begin
-				if(addr<'hA000) begin
-					dl_addr <= addr;
-					dl_data <= ioctl_dout;
-					dl_wr   <= 1;
-					addr    <= addr + 1'd1;
-				end
-			end
-		end
-	end
-
-	if(old_download && ~ioctl_download && load_prg) state <= 1;
-	if(state) state <= state + 1'd1;
-
-	case(state)
-		 1: begin dl_addr <= 16'h2d; dl_data <= addr[7:0];  dl_wr <= 1; end
-		 3: begin dl_addr <= 16'h2e; dl_data <= addr[15:8]; dl_wr <= 1; end
-		 5: begin dl_addr <= 16'h2f; dl_data <= addr[7:0];  dl_wr <= 1; end
-		 7: begin dl_addr <= 16'h30; dl_data <= addr[15:8]; dl_wr <= 1; end
-		 9: begin dl_addr <= 16'h31; dl_data <= addr[7:0];  dl_wr <= 1; end
-		11: begin dl_addr <= 16'h32; dl_data <= addr[15:8]; dl_wr <= 1; end
-		13: begin dl_addr <= 16'hae; dl_data <= addr[7:0];  dl_wr <= 1; end
-		15: begin dl_addr <= 16'haf; dl_data <= addr[15:8]; dl_wr <= 1; end
-	endcase
-
-	if(ioctl_download && load_rom) begin
-		state <= 0;
-		if(ioctl_wr) begin
-			if(ioctl_addr>='h4000 && ioctl_addr<'h8000) begin
-				dl_addr <= ioctl_addr[15:0] + 16'h8000;
-				dl_data <= ioctl_dout;
-				dl_wr   <= 1;
-			end
-		end
-	end
-
-	if(ioctl_download && (load_crt || load_ct)) begin
-		if(ioctl_wr) begin
-				  if(ioctl_addr == 0 && load_crt) addr[7:0]  <= ioctl_dout;
-			else if(ioctl_addr == 1 && load_crt) addr[15:8] <= ioctl_dout;
-			else if(addr < 'hC000) begin
-				if(addr[15:13] == 3'b000) cart_blk[0] <= 1;
-				if(addr[15:13] == 3'b001) cart_blk[1] <= 1;
-				if(addr[15:13] == 3'b010) cart_blk[2] <= 1;
-				if(addr[15:13] == 3'b011) cart_blk[3] <= 1;
-				if(addr[15:13] == 3'b101) cart_blk[4] <= 1;
-				dl_addr <= addr;
-				dl_data <= ioctl_dout;
-				dl_wr   <= 1;
-				addr    <= addr + 1'd1;
-			end
-		end
-	end
-
-	if(old_download && ~ioctl_download && load_crt) cart_reset <= 0;
-	if(sys_reset) {cart_reset, cart_blk} <= 0;
-
-	if(~old_download & ioctl_download & load_ct) begin
-		if(ioctl_file_ext[7:0] >= "2" && ioctl_file_ext[7:0] <= "9") addr <= {ioctl_file_ext[3:0],     12'h000};
-		if(ioctl_file_ext[7:0] >= "A" && ioctl_file_ext[7:0] <= "B") addr <= {ioctl_file_ext[3:0]+4'd9,12'h000};
-	end
-end
-
+vic20_loader loader
+(
+	.clk(clk_sys),
+	.reset(sys_reset),
+	.download(ioctl_download),
+	.file_index(ioctl_index),
+	.extension(ioctl_file_ext[7:0]),
+	.host_wr(ioctl_wr),
+	.host_addr(ioctl_addr),
+	.host_data(ioctl_dout),
+	.mem_addr(dl_addr),
+	.mem_data(dl_data),
+	.mem_wr(dl_wr),
+	.cart_blocks(cart_blk)
+);
 
 ///////////////////////////////////////////////////
 
@@ -690,7 +632,7 @@ c1541_multi #(.PARPORT(0)) c1541
 	
 	.rom_addr(ioctl_addr[13:0]),
 	.rom_data(ioctl_dout),
-	.rom_wr(ioctl_wr && (ioctl_addr[24:14] == 0) && load_rom),
+	.rom_wr(ioctl_download && ioctl_wr && (ioctl_addr[26:14] == 0) && load_rom),
 	.rom_std(rom_std)
 );
 
@@ -715,7 +657,11 @@ always @(negedge clk_sys) begin
 	end
 end
 
+`ifdef VIC20_CH96
+wire ext_iec_en   = 1'b0;
+`else
 wire ext_iec_en   = status[21];
+`endif
 wire ext_iec_clk  = USER_IN[2] | ~ext_iec_en;
 wire ext_iec_data = USER_IN[4] | ~ext_iec_en;
 
@@ -730,90 +676,63 @@ assign USER_OUT[6] = 1;
 /////////////////////////////////////////////////
 
 assign DDRAM_CLK = clk_sys;
+wire [24:0] tap_mem_addr;
+wire [7:0] tap_mem_din, tap_mem_dout;
+wire tap_mem_rd, tap_mem_we, tap_mem_ready;
+wire tap_reset, tap_finish, tap_loaded, tap_autoplay;
+wire tap_wrreq, tap_wrfull;
+wire [7:0] tap_data;
+wire [1:0] tap_version;
+wire cass_sense, key_play;
+
+`ifdef VIC20_CH96
+ddram #(.BASE(`CH96_TAP_BASE)) ddram
+`else
 ddram ddram
+`endif
 (
 	.*,
-	.addr((ioctl_download & load_tap) ? ioctl_addr : tap_play_addr),
-	.dout(tap_data),
-	.din(ioctl_dout),
-	.we(tap_wr),
-	.rd(tap_rd),
-	.ready(tap_data_ready)
+	.reset(RESET),
+	.addr(tap_mem_addr),
+	.dout(tap_mem_dout),
+	.din(tap_mem_din),
+	.we(tap_mem_we),
+	.rd(tap_mem_rd),
+	.ready(tap_mem_ready)
 );
 
-reg tap_wr;
-reg [1:0] tap_version;
-always @(posedge clk_sys) begin
-	reg old_reset;
+vic20_tape tape
+(
+	.clk(clk_sys),
+	.reset(reset),
+	.eject(status[18]),
+	.finished(tap_finish),
+	.no_autoplay(status[22]),
+	.download(ioctl_download && load_tap),
+	.host_wr(ioctl_wr),
+	.host_addr(ioctl_addr),
+	.host_data(ioctl_dout),
+	.host_wait(ioctl_wait),
+	.version(tap_version),
+	.restart(tap_reset),
+	.autoplay(tap_autoplay),
+	.loaded(tap_loaded),
+	.mem_we(tap_mem_we),
+	.mem_rd(tap_mem_rd),
+	.mem_addr(tap_mem_addr),
+	.mem_din(tap_mem_din),
+	.mem_dout(tap_mem_dout),
+	.mem_ready(tap_mem_ready),
+	.fifo_full(tap_wrfull),
+	.fifo_wr(tap_wrreq),
+	.fifo_data(tap_data)
+);
 
-	old_reset <= reset;
-	if(~old_reset && reset) ioctl_wait <= 0;
-
-	tap_wr <= 0;
-	if(ioctl_wr & load_tap) begin
-		ioctl_wait <= 1;
-		tap_wr <= 1;
-		if (ioctl_addr == 'h0C) tap_version <= ioctl_dout[1:0];
-	end
-	else if(~tap_wr & ioctl_wait & tap_data_ready) begin
-		ioctl_wait <= 0;
-	end
-end
-
-reg        tap_rd;
-wire       tap_finish;
-reg [24:0] tap_play_addr;
-reg [24:0] tap_last_addr;
-wire [7:0] tap_data;
-wire       tap_data_ready;
-wire       tap_reset = reset | (ioctl_download & load_tap) | status[18] | tap_finish | (cass_run & ((tap_last_addr - tap_play_addr) < 80));
-reg        tap_wrreq;
-wire       tap_wrfull;
-wire       tap_loaded = (tap_play_addr < tap_last_addr);
-wire       cass_sense;
-wire       key_play;
-reg        tap_autoplay = 0;
-
-always @(posedge clk_sys) begin
-	reg tap_cycle = 0;
-
-	if(tap_reset) begin
-		//C1530 module requires one more byte at the end due to fifo early check.
-		tap_last_addr <= (ioctl_download & load_tap) ? ioctl_addr+2'd2 : 25'd0;
-		tap_play_addr <= 0;
-		tap_rd <= 0;
-		tap_cycle <= 0;
-		tap_autoplay <= ioctl_download & load_tap & ~status[22];
-	end
-	else begin
-		tap_rd <= 0;
-		tap_wrreq <= 0;
-		tap_autoplay <= 0;
-
-		if(~tap_rd & ~tap_wrreq) begin
-			if(tap_cycle) begin
-				if(tap_data_ready) begin
-					tap_play_addr <= tap_play_addr + 1'd1;
-					tap_cycle <= 0;
-					tap_wrreq <= 1;
-				end
-			end
-			else begin
-				if(~tap_wrfull & tap_loaded) begin
-					tap_rd <= 1;
-					tap_cycle <= 1;
-				end
-			end
-		end
-	end
-end
-
-reg [26:0] act_cnt;
+reg [26:0] act_cnt = 0;
 always @(posedge clk_sys) act_cnt <= act_cnt + (cass_sense ? 4'd1 : 4'd8);
 wire tape_led = tap_loaded && (act_cnt[26] ? ((cass_sense | ~cass_motor) && act_cnt[25:18] > act_cnt[7:0]) : act_cnt[25:18] <= act_cnt[7:0]);
 
 wire cass_motor;
-wire cass_run;
 wire cass_read;
 wire cass_aud = cass_read & status[17] & ~cass_sense & ~cass_motor;
 
@@ -834,11 +753,15 @@ c1530 c1530
 	.cass_motor(cass_motor),
 	.cass_sense(cass_sense),
 	.cass_read(cass_read),
-	.cass_run(cass_run),
+	.cass_run(),
 	.ear_input(0)
 );
 
 wire tape_adc, tape_adc_act;
+`ifdef VIC20_CH96
+assign {tape_adc, tape_adc_act} = 0;
+assign ADC_BUS = 'z;
+`else
 ltc2308_tape #(.CLK_RATE(35468944)) ltc2308_tape
 (
   .clk(clk_sys),
@@ -846,5 +769,7 @@ ltc2308_tape #(.CLK_RATE(35468944)) ltc2308_tape
   .dout(tape_adc),
   .active(tape_adc_act)
 );
+
+`endif
 
 endmodule

@@ -19,6 +19,10 @@
 //
 //============================================================================
 
+`ifdef VIC20_CH96
+`include "ch96/memory.vh"
+`endif
+
 module sys_top
 (
 	/////////// CLOCK //////////
@@ -26,8 +30,14 @@ module sys_top
 	input         FPGA_CLK2_50,
 	input         FPGA_CLK3_50,
 
-	//////////// HDMI //////////
+`ifdef VIC20_CH96
+	output        clk_50m,
+	inout         HDMI_I2C_SCL,
+`else
 	output        HDMI_I2C_SCL,
+`endif
+
+	//////////// HDMI //////////
 	inout         HDMI_I2C_SDA,
 
 	output        HDMI_MCLK,
@@ -128,7 +138,11 @@ module sys_top
 wire SD_CS, SD_CLK, SD_MOSI;
 
 `ifndef MISTER_DUAL_SDRAM
+	`ifdef VIC20_CH96
+	wire sd_miso = 1'b1;
+`else
 	wire sd_miso = SW[3] | SDIO_DAT[0];
+`endif
 `else
 	wire sd_miso = 1;
 `endif
@@ -175,6 +189,11 @@ wire btn_r, btn_o, btn_u;
 
 wire [2:0] mcp_btn;
 wire       mcp_sdcd;
+`ifdef VIC20_CH96
+assign mcp_btn = 0;
+assign mcp_sdcd = 1;
+assign IO_SCL = 1'b1;
+`else
 mcp23009 mcp23009
 (
 	.clk(FPGA_CLK2_50),
@@ -186,13 +205,14 @@ mcp23009 mcp23009
 	.scl(IO_SCL),
 	.sda(IO_SDA)
 );
+`endif
 
 
-reg btn_user, btn_osd;
+reg btn_user = 0, btn_osd = 0;
 always @(posedge FPGA_CLK2_50) begin
-	integer div;
-	reg [7:0] deb_user;
-	reg [7:0] deb_osd;
+	integer div = 0;
+	reg [7:0] deb_user = 0;
+	reg [7:0] deb_osd = 0;
 
 	div <= div + 1'b1;
 	if(div > 100000) div <= 0;
@@ -507,6 +527,7 @@ cyclonev_hps_interface_peripheral_uart uart
 	.txd(uart_txd)
 );
 
+`ifndef VIC20_CH96
 wire aspi_sck,aspi_mosi,aspi_ss,aspi_miso;
 cyclonev_hps_interface_peripheral_spi_master spi
 (
@@ -517,6 +538,7 @@ cyclonev_hps_interface_peripheral_spi_master spi
 	.ss_0_n(aspi_ss),
 	.ss_in_n(1)
 );
+`endif
 
 wire [63:0] f2h_irq = {video_sync,HDMI_TX_VS};
 cyclonev_hps_interface_interrupts interrupts
@@ -555,9 +577,13 @@ sysmem_lite sysmem
 	.reset_core_req(reset_req),
 	.reset_out(reset),
 	.clock(clk_100m),
+`ifdef VIC20_CH96
+	.clk_50m(clk_50m),
+`endif
 
 	//DE10-nano has no reset signal on GPIO, so core has to emulate cold reset button.
 	.reset_hps_cold_req(btn_r),
+	.reset_hps_warm_req(1'b0),
 
 	//64-bit DDR3 RAM access
 	.ram1_clk(ram_clk),
@@ -623,11 +649,19 @@ ddr_svc ddr_svc
 	.ram_write(ram2_write),
 	.ram_bcnt(ram2_bcnt),
 
+`ifdef VIC20_CH96
+	.ch0_addr(29'd0),
+	.ch0_burst(8'd0),
+	.ch0_data(),
+	.ch0_req(1'b0),
+	.ch0_ready(),
+`else
 	.ch0_addr(alsa_address),
 	.ch0_burst(1),
 	.ch0_data(alsa_readdata),
 	.ch0_req(alsa_req),
 	.ch0_ready(alsa_ready),
+`endif
 
 	.ch1_addr(pal_addr),
 	.ch1_burst(128),
@@ -658,7 +692,11 @@ wire clk_hdmi  = hdmi_clk_out;
 
 ascal 
 #(
+`ifdef VIC20_CH96
+	.RAMBASE(`CH96_SCALER_BASE),
+`else
 	.RAMBASE(32'h20000000),
+`endif
 `ifdef MISTER_SMALL_VBUF
 	.RAMSIZE(32'h00200000),
 `else
@@ -990,6 +1028,17 @@ pll_hdmi pll_hdmi
 `endif
 
 //1920x1080@60 PCLK=148.5MHz CEA
+`ifdef VIC20_CH96
+// 1280x720 at 60 Hz with the Chameleon96 workbench HDMI setup.
+reg  [11:0] WIDTH   = 1280;
+reg  [11:0] HFP     = 110;
+reg  [12:0] HS      = 40;
+reg  [11:0] HBP     = 220;
+reg  [11:0] HEIGHT  = 720;
+reg  [11:0] VFP     = 5;
+reg  [12:0] VS      = 5;
+reg  [11:0] VBP     = 20;
+`else
 reg  [11:0] WIDTH   = 1920;
 reg  [11:0] HFP     = 88;
 reg  [12:0] HS      = 48;
@@ -998,6 +1047,7 @@ reg  [11:0] HEIGHT  = 1080;
 reg  [11:0] VFP     = 4;
 reg  [12:0] VS      = 5;
 reg  [11:0] VBP     = 36;
+`endif
 reg         HDMI_PR = 0;
 
 wire [63:0] reconfig_to_pll;
@@ -1439,6 +1489,9 @@ audio_out audio_out
 );
 
 
+`ifdef VIC20_CH96
+wire [15:0] alsa_l = 0, alsa_r = 0;
+`else
 wire [28:0] alsa_address;
 wire [63:0] alsa_readdata;
 wire        alsa_ready;
@@ -1465,6 +1518,7 @@ alsa alsa
 	.pcm_l(alsa_l),
 	.pcm_r(alsa_r)
 );
+`endif
 
 ////////////////  User I/O (USB 3.0 connector) /////////////////////////
 

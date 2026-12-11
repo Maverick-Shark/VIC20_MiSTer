@@ -3,6 +3,10 @@ MiSTer port with enhancements by Sorgelig
 
 Original VIC-20 core by [MikeJ (Mike Johnson)](https://www.fpgaarcade.com/author/mikej/) and [WoS (Wolfgang Scherr)](https://www.researchgate.net/profile/Wolfgang_Scherr2)
 
+## Chameleon96
+
+See the [Quartus 17.1 port and verification notes](ch96/PORT.md).
+
 ## Features
 
 * Options for 3 extended RAM regions.

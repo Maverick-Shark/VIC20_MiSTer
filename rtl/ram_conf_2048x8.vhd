@@ -87,7 +87,7 @@ begin
 
 	conf_en_s <= '1' when (CONF_AI(15 DOWNTO 15-START_AI'left)=START_AI) else '0';
 
-	ram: work.gen_dpram
+	ram: entity work.gen_dpram
 	generic map(11,8)
 	port map
 	(

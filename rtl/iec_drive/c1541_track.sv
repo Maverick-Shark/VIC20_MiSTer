@@ -48,11 +48,22 @@ iecdrv_sync #(1) change_sync (clk, change,     change_s);
 iecdrv_sync #(1) save_sync   (clk, save_track, save_track_s);
 iecdrv_sync #(1) reset_sync  (clk, reset,      reset_s);
 
-wire [9:0] start_sectors[41] =
-'{  0, 21, 42, 63, 84,105,126,147,168,189,210,231,252,273,294,315,336,357,376,395,
-  414,433,452,471,490,508,526,544,562,580,598,615,632,649,666,683,700,717,734,751,
-  768
+localparam [409:0] START_SECTORS = {
+	10'd0, 10'd21, 10'd42, 10'd63, 10'd84, 10'd105, 10'd126, 10'd147,
+	10'd168, 10'd189, 10'd210, 10'd231, 10'd252, 10'd273, 10'd294, 10'd315,
+	10'd336, 10'd357, 10'd376, 10'd395, 10'd414, 10'd433, 10'd452, 10'd471,
+	10'd490, 10'd508, 10'd526, 10'd544, 10'd562, 10'd580, 10'd598, 10'd615,
+	10'd632, 10'd649, 10'd666, 10'd683, 10'd700, 10'd717, 10'd734, 10'd751,
+	10'd768
 };
+
+function [9:0] start_sector(input [6:0] cylinder);
+	start_sector = START_SECTORS[409 - 10*cylinder -: 10];
+endfunction
+
+function [9:0] sector_count_minus_one(input [6:0] cylinder);
+	sector_count_minus_one = start_sector(cylinder + 1'b1) - start_sector(cylinder) - 1'b1;
+endfunction
 
 reg [31:0] lba;
 reg  [9:0] len;
@@ -66,7 +77,10 @@ always @(posedge clk) begin
 	reg        old_ack;
 
 	// delay track change after sync, so make sure save_track comes first.
-	track_new <= gcr_mode ? track_s : track_s[6:1];
+	// G64 addresses half-tracks. D64 has 40 indexed tracks in the table.
+	// Use a sentinel for positions beyond the represented disk geometry.
+	track_new <= gcr_mode ? (track_s < 84 ? track_s : 7'h7f) :
+	                       (track_s < 80 ? {1'b0, track_s[6:1]} : 7'h7f);
 
 	old_change <= change_s;
 	if(~old_change & change_s) update <= 1;
@@ -80,16 +94,17 @@ always @(posedge clk) begin
 		sd_rd     <= 0;
 		sd_wr     <= 0;
 		saving    <= 0;
+		initing   <= 0;
 		update    <= 1;
 	end
 	else if(busy) begin
 		if(old_ack && ~sd_ack) begin
-			if((initing || saving) && (cur_track != track_new)) begin
-				saving    <= 0;
-				initing   <= 0;
+			saving  <= 0;
+			initing <= 0;
+			if((initing || saving) && (cur_track != track_new) && track_new != 7'h7f) begin
 				cur_track <= track_new;
-				len       <= start_sectors[track_new+1'd1] - start_sectors[track_new] - 1'd1;
-				lba       <= gcr_mode ? track_new : start_sectors[track_new];
+				len       <= gcr_mode ? 10'd0 : sector_count_minus_one(track_new);
+				lba       <= gcr_mode ? track_new : start_sector(track_new);
 				sd_rd     <= 1;
 			end
 			else begin
@@ -99,10 +114,10 @@ always @(posedge clk) begin
 	end
 	else begin
 		old_save_track <= save_track_s;
-		if((old_save_track ^ save_track_s) && ~&cur_track[6:1]) begin
+		if((old_save_track ^ save_track_s) && cur_track != 7'h7f) begin
 			saving    <= 1;
-			len       <= start_sectors[cur_track+1'd1] - start_sectors[cur_track] - 1'd1;
-			lba       <= gcr_mode ? cur_track : start_sectors[cur_track];
+			len       <= gcr_mode ? 10'd0 : sector_count_minus_one(cur_track);
+			lba       <= gcr_mode ? cur_track : start_sector(cur_track);
 			sd_wr     <= 1;
 			busy      <= 1;
 		end
@@ -110,15 +125,18 @@ always @(posedge clk) begin
 			update    <= 0;
 			initing   <= 1;
 			cur_track <= 17;
-			len       <= start_sectors[17+1] - start_sectors[17] - 1'd1;
-			lba       <= start_sectors[17];
+			len       <= gcr_mode ? 10'd0 : sector_count_minus_one(17);
+			lba       <= start_sector(17);
 			sd_rd     <= 1;
 			busy      <= 1;
 		end
+		else if(track_new == 7'h7f) begin
+			cur_track <= 7'h7f;
+		end
 		else if(cur_track != track_new || (update & gcr_mode)) begin
 			cur_track <= track_new;
-			len       <= start_sectors[track_new+1'd1] - start_sectors[track_new] - 1'd1;
-			lba       <= gcr_mode ? track_new : start_sectors[track_new];
+			len       <= gcr_mode ? 10'd0 : sector_count_minus_one(track_new);
+			lba       <= gcr_mode ? track_new : start_sector(track_new);
 			sd_rd     <= 1;
 			busy      <= 1;
 			update    <= 0;
