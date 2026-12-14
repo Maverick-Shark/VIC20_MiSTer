@@ -1,0 +1,5 @@
+# Template synchronization
+
+Core source: Chameleon96-devel/VIC20_MiSTer_ch96@08a531d0ce0d06d0a91f76dcea091e7c689c3ce0.
+Framework: teiram/Template_MiSTer_ch96@284e9a9385c7b51704825b6d3ae72247ddf21630.
+The entire sys tree is identical to upstream (45b85390cda82169d80d870c904a674808e0fa7a). No local edits in sys. The template supplies ch96_top via hps_ch96.tcl; old ch96 wrapper and pin files are retired. Core memory header remains ch96/memory.vh. TAP base is upstream 0x10000000, 32 MiB; scaler 0x1E800000. Requires matching reserved-memory DTB. PSRAM ports are idle; no add-on SDRAM. Quartus 17.1 target retained; template metadata targets 22.1, so compilation is required. Existing releases are historical and not builds of this integration. Existing regression results in prior port notes do not validate this revision. Run tests/run.sh and quartus_sh --flow compile VIC20_ch96, then test HDMI/OSD, PAL/NTSC, CPU interrupts, PRG/CRT, disk, TAP, and fan on hardware. Legacy DE10-Nano revisions are not verified with this Chameleon96-specific framework.

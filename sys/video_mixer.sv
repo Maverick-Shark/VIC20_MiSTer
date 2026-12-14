@@ -80,24 +80,23 @@ video_freezer freezer
 	.vbl_out(frz_vbl)
 );
 
-reg frz = 0;
+reg frz;
 always @(posedge CLK_VIDEO) begin
-	reg frz1 = 0;
+	reg frz1;
 	
 	frz1 <= HDMI_FREEZE;
 	frz  <= frz1;
 end
 
-wire [DWIDTH_SD:0] R_in, G_in, B_in;
 generate
 	if(GAMMA && HALF_DEPTH) begin
-		assign R_in = frz ? 8'd0 : {R,R};
-		assign G_in = frz ? 8'd0 : {G,G};
-		assign B_in = frz ? 8'd0 : {B,B};
+		wire [7:0] R_in  = frz ? 8'd0 : {R,R};
+		wire [7:0] G_in  = frz ? 8'd0 : {G,G};
+		wire [7:0] B_in  = frz ? 8'd0 : {B,B};
 	end else begin
-		assign R_in = frz ? '0 : R;
-		assign G_in = frz ? '0 : G;
-		assign B_in = frz ? '0 : B;
+		wire [DWIDTH:0] R_in = frz ? 1'd0 : R;
+		wire [DWIDTH:0] G_in = frz ? 1'd0 : G;
+		wire [DWIDTH:0] B_in = frz ? 1'd0 : B;
 	end
 endgenerate
 
@@ -173,9 +172,9 @@ wire [DWIDTH_SD:0] bt = (scandoubler ? B_sd : B_gamma);
 always @(posedge CLK_VIDEO) begin
 	reg [7:0] r,g,b;
 	reg hde,vde,hs,vs, old_vs;
-	reg old_hde = 0;
-	reg old_ce = 0;
-	reg ce_osc = 0, fs_osc = 0;
+	reg old_hde;
+	reg old_ce;
+	reg ce_osc, fs_osc;
 	
 	old_ce <= ce_pix;
 	ce_osc <= ce_osc | (old_ce ^ ce_pix);

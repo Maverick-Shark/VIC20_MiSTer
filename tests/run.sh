@@ -42,6 +42,6 @@ run_logged "${ivl[@]}" -s tb_video -o "$work/video" \
 printf '`define BUILD_DATE "000000"\n' >"$work/build_id.v"
 tclsh tests/project_sources.tcl VIC20_ch96 >"$work/ch96.f"
 tclsh tests/project_sources.tcl VIC20 >"$work/mister.f"
-run_logged "${ivl[@]}" -I "$work" -i -s ch96_top -D VIC20_CH96=1 -c "$work/ch96.f" -o "$work/ch96"
+run_logged "${ivl[@]}" -I "$work" -i -s ch96_top -D VIC20_CH96=1 -D MISTER_CHAMELEON96=1 -c "$work/ch96.f" -o "$work/ch96"
 run_logged "${ivl[@]}" -I "$work" -i -s sys_top -c "$work/mister.f" -o "$work/mister"
 echo 'PASS Quartus file lists and Verilog elaboration for both boards'

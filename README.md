@@ -5,7 +5,7 @@ Original VIC-20 core by [MikeJ (Mike Johnson)](https://www.fpgaarcade.com/author
 
 ## Chameleon96
 
-See the [Quartus 17.1 port and verification notes](ch96/PORT.md).
+See the [Quartus 17.1 port and verification notes](ch96_PORT.md).
 
 ## Features
 

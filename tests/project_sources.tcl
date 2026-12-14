@@ -51,7 +51,7 @@ proc set_global_assignment {args} {
 
 source ${revision}.qsf
 if {$revision eq "VIC20_ch96"} {
-    if {[llength $pins] != 28 || $constraints ne {ch96/ch96.sdc}} {
+    if {[llength $pins] != 28 || $constraints ne {VIC20_ch96.sdc}} {
         error "Unexpected Chameleon96 pin count or constraints"
     }
     if {[lsearch -glob $targets SDRAM*] >= 0} {

@@ -1,0 +1,7 @@
+# Chameleon96 APS6404L PSRAM stack (controller, calibration, PLL phase stepper).
+# Opt-in: add to <core>_ch96.qsf (not files.qip, so the DE10 build is untouched)
+#   set_global_assignment -name QIP_FILE template/sys/psram/psram.qip
+# and remove any rtl/psram*.sv copies from the core (duplicate modules otherwise).
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) psram.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) psram_cal3.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) psram_dps.sv ]
