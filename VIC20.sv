@@ -356,7 +356,7 @@ VIC20 VIC20
 
 	.cass_read(tape_adc_act ? ~tape_adc : cass_read),
 	.cass_motor(cass_motor),
-	.cass_write(1'b0),
+	.cass_write(cass_write),
 	.cass_sw(~tape_adc_act & cass_sense),
 
 	.rom_std(rom_std),
@@ -624,7 +624,7 @@ reg [26:0] act_cnt = 0;
 always @(posedge clk_sys) act_cnt <= act_cnt + (cass_sense ? 4'd1 : 4'd8);
 wire tape_led = tap_loaded && (act_cnt[26] ? ((cass_sense | ~cass_motor) && act_cnt[25:18] > act_cnt[7:0]) : act_cnt[25:18] <= act_cnt[7:0]);
 
-wire cass_motor;
+wire cass_motor, cass_write;
 wire cass_read;
 wire cass_aud = cass_read & status[17] & ~cass_sense & ~cass_motor;
 
@@ -643,6 +643,7 @@ c1530 c1530
 
 	.osd_play_stop_toggle(status[16]|key_play|tap_autoplay),
 	.cass_motor(cass_motor),
+	.cass_write(cass_write),
 	.cass_sense(cass_sense),
 	.cass_read(cass_read),
 	.cass_run(),
