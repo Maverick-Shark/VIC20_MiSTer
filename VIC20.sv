@@ -20,7 +20,7 @@
 //============================================================================
 
 `ifdef VIC20_CH96
-	`include "ch96/memory.vh"
+	`include "sys/memory.vh"
 `endif
 
 module emu
