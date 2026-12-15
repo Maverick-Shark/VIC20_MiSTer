@@ -97,7 +97,17 @@ entity VIC20 is
 		conf_clk     : in  std_logic;
 		conf_wr      : in  std_logic;
 		conf_ai      : in  std_logic_vector(15 downto 0);
-		conf_di      : in  std_logic_vector(7 downto 0)
+		conf_di      : in  std_logic_vector(7 downto 0);
+		-- Optional MegaCart bus.
+		i_extmem_en   : in std_logic := '0';
+		i_extmem_wait : in std_logic := '0';
+		i_extmem_data : in std_logic_vector(7 downto 0) := x"FF";
+		o_extmem_sel  : out std_logic;
+		o_extmem_r_wn : out std_logic;
+		o_extmem_addr : out std_logic_vector(15 downto 0);
+		o_extmem_data : out std_logic_vector(7 downto 0);
+		o_cpu_slot    : out std_logic;
+		o_cpu_step    : out std_logic
 	);
 end;
 
@@ -111,6 +121,8 @@ signal ena_4              : std_logic;
 signal reset_l_sampled    : std_logic;
 -- cpu
 signal c_ena              : std_logic;
+signal extmem             : std_logic;
+signal cpu_slot           : std_logic;
 signal c_addr             : std_logic_vector(23 downto 0);
 signal c_din              : std_logic_vector(7 downto 0);
     signal c_din_s            : std_logic_vector(7 downto 0);
@@ -279,7 +291,20 @@ begin
       O_RESET_L         => reset_l_sampled
       );
 
-  c_ena <= ena_1mhz and ena_4; -- clk ena
+  -- T65 holds address/data between enable pulses. Prefetch across the
+  -- entire CPU cycle, and consume only at the original CPU slot.
+  extmem <= i_extmem_en when
+    (c_addr(15 downto 12) = x"0" and c_addr(11 downto 10) /= "00") or
+    blk_sel_l(1) = '0' or blk_sel_l(2) = '0' or blk_sel_l(3) = '0' or
+    blk_sel_l(5) = '0' or io_sel_l(2) = '0' or io_sel_l(3) = '0' else '0';
+  cpu_slot <= ena_1mhz and ena_4;
+  c_ena <= cpu_slot and not (extmem and i_extmem_wait);
+  o_cpu_slot <= cpu_slot and reset_l_sampled;
+  o_cpu_step <= c_ena and reset_l_sampled;
+  o_extmem_sel <= extmem and reset_l_sampled;
+  o_extmem_addr <= c_addr(15 downto 0);
+  o_extmem_data <= c_dout;
+  o_extmem_r_wn <= c_rw_l;
   c_din_s <= c_dout when c_rw_l = '0' else c_din;
 
   cpu : entity work.T65
@@ -601,7 +626,7 @@ begin
 
   p_cpu_read_mux : process(p2_h, c_addr, io_sel_l, ram_sel_l, blk_sel_l,
                            v_data_read_mux, via1_dout, via2_dout, v_data_oe_l,
-                           basic_rom_dout, i_pal, pal_rom_dout_dl, ntsc_rom_dout_dl, pal_rom_dout_o, ntsc_rom_dout_o, expansion_din,
+                           basic_rom_dout, i_pal, pal_rom_dout_dl, ntsc_rom_dout_dl, pal_rom_dout_o, ntsc_rom_dout_o, expansion_din, extmem, i_extmem_data,
 									I_RAM_EXT, ramex0_dout, ramex1_dout, ramex2_dout, ramex3_dout, cart_dout)
   begin
 
@@ -619,6 +644,8 @@ begin
       c_din <= ntsc_rom_dout_dl and ntsc_rom_dout_o;
     elsif (v_data_oe_l = '0') then
       c_din <= v_data_read_mux;
+    elsif extmem = '1' then
+      c_din <= i_extmem_data;
     elsif (ram_sel_l(1) and ram_sel_l(2) and ram_sel_l(3))='0' and I_RAM_EXT(0)='1' then
       c_din <= ramex0_dout;
     elsif blk_sel_l(1)='0' and I_RAM_EXT(1)='1' then

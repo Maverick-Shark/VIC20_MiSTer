@@ -1,4 +1,4 @@
-// Diagnostic-only attachment: CPU bus, VIC-I and TAP remain unchanged.
+// Single-chip PSRAM backend: verified ROM loader and optional CPU client.
 module mc_psram_stage12 #(
     parameter integer PHASE_STEPS = 20,
     parameter [4:0] CAP_COUNTER = 5'd1
@@ -16,7 +16,12 @@ module mc_psram_stage12 #(
     output wire host_wait,
     output wire calibrated, verified, failed, active,
     output wire [26:0] length,
-    output wire [63:0] cal_status
+    output wire [63:0] cal_status,
+    input wire run_req_valid, run_req_write,
+    input wire [22:0] run_req_addr,
+    input wire [7:0] run_req_data,
+    output wire run_req_ready, run_rsp_valid, run_rsp_error,
+    output wire [7:0] run_rsp_data
 );
     (* async_reg = "true", preserve *) reg [1:0] sys_release = 0, ram_release = 0;
     always @(posedge clk_sys or negedge pll_locked)
@@ -92,6 +97,23 @@ module mc_psram_stage12 #(
     wire req_valid, req_ready, req_write, rsp_valid, rsp_error;
     wire [22:0] req_addr;
     wire [7:0] req_data, rsp_data;
+    wire load_req_valid, load_req_write;
+    wire [22:0] load_req_addr;
+    wire [7:0] load_req_data;
+    wire select_run = run_req_valid && !download && !active && verified &&
+                      calibrated && !load_req_valid;
+    reg owner_run;
+    always @(posedge clk_sys or negedge sys_reset_n)
+        if (!sys_reset_n) owner_run <= 0;
+        else if (req_valid && req_ready) owner_run <= select_run;
+    assign req_valid = load_req_valid || select_run;
+    assign req_write = select_run ? run_req_write : load_req_write;
+    assign req_addr = select_run ? run_req_addr : load_req_addr;
+    assign req_data = select_run ? run_req_data : load_req_data;
+    assign run_req_ready = select_run && req_ready;
+    assign run_rsp_valid = owner_run && rsp_valid;
+    assign run_rsp_error = rsp_error;
+    assign run_rsp_data = rsp_data;
     mc_psram_mailbox transport (
         .sys_clk(clk_sys), .ram_clk(clk_ram), .sys_reset_n(sys_reset_n),
         .ram_reset_n(ram_reset_n), .req_valid(req_valid), .req_write(req_write),
@@ -105,8 +127,8 @@ module mc_psram_stage12 #(
         .download(download), .host_wr(host_wr), .host_addr(host_addr),
         .host_data(host_data), .host_wait(host_wait), .verified(verified),
         .failed(loader_failed), .active(active), .length(length),
-        .req_valid(req_valid), .req_write(req_write), .req_addr(req_addr),
-        .req_data(req_data), .req_ready(req_ready), .rsp_valid(rsp_valid),
+        .req_valid(load_req_valid), .req_write(load_req_write), .req_addr(load_req_addr),
+        .req_data(load_req_data), .req_ready(req_ready && !select_run), .rsp_valid(rsp_valid && !owner_run),
         .rsp_error(rsp_error), .rsp_data(rsp_data)
     );
 endmodule

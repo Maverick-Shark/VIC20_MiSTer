@@ -76,7 +76,12 @@ parameter CONF_STR = {
 	"-;",
 	"F1,PRGCRTCT?TAP,Load;",
 `ifdef VIC20_MC_PSRAM
+	`ifdef VIC20_MC_RUNTIME
+	"h4F2,ROM,Load MegaCart;",
+	"RR,Reset & Detach Cartridge;",
+`else
 	"h4F2,ROM,Verify MegaCart ROM;",
+`endif
 `endif
 	"-;",
 	"h3RG,Tape Play/Pause;",
@@ -209,6 +214,11 @@ wire [15:0] ioctl_index;
 wire        ioctl_wr;
 wire        ioctl_wait;
 wire tape_ioctl_wait, mc_ioctl_wait, mc_calibrated, mc_verified;
+wire mc_attached, mc_cpu_wait, mc_soft_reset;
+wire [7:0] mc_cpu_data;
+wire mc_bus_sel, mc_bus_read, mc_cpu_slot, mc_cpu_step;
+wire [15:0] mc_bus_addr;
+wire [7:0] mc_bus_data;
 assign ioctl_wait = tape_ioctl_wait | mc_ioctl_wait;
 wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
@@ -285,6 +295,9 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 // Stage 1/2 only: ROM verification, not CPU cartridge attachment.
 `ifdef VIC20_MC_PSRAM
 wire mc_clk_ram, mc_clk_cap, mc_pll_locked;
+wire run_req_valid, run_req_write, run_req_ready, run_rsp_valid, run_rsp_error;
+wire [22:0] run_req_addr;
+wire [7:0] run_req_data, run_rsp_data;
 wire mc_phase_en, mc_phase_done, mc_updn;
 wire [4:0] mc_cntsel;
 (* keep *) wire mc_failed, mc_active;
@@ -305,7 +318,10 @@ mc_psram_stage12 #(.PHASE_STEPS(20), .CAP_COUNTER(5'd1)) mc_test (
     .download(ioctl_download && ioctl_index[4:0] == 5'd2),
     .host_wr(ioctl_wr), .host_addr(ioctl_addr), .host_data(ioctl_dout),
     .host_wait(mc_ioctl_wait), .calibrated(mc_calibrated), .verified(mc_verified),
-    .failed(mc_failed), .active(mc_active), .length(mc_length), .cal_status(mc_cal_status)
+    .failed(mc_failed), .active(mc_active), .length(mc_length), .cal_status(mc_cal_status),
+    .run_req_valid(run_req_valid), .run_req_write(run_req_write), .run_req_addr(run_req_addr),
+    .run_req_data(run_req_data), .run_req_ready(run_req_ready), .run_rsp_valid(run_rsp_valid),
+    .run_rsp_error(run_rsp_error), .run_rsp_data(run_rsp_data)
 );
 `else
 assign mc_ioctl_wait = 1'b0;
@@ -317,6 +333,86 @@ assign mc_verified = 1'b0;
 
 wire sys_reset = RESET | status[0] | buttons[1];
 wire reset = sys_reset;
+wire mc_attach_reset;
+`ifdef VIC20_MC_RUNTIME
+`ifdef VIC20_MC_PSRAM
+reg attached = 0, old_verified = 0, attach_reset = 0;
+wire mc_download = ioctl_download && ioctl_index[4:0] == 5'd2;
+wire other_cart = ioctl_download && (ioctl_index == 16'h41 || ioctl_index == 16'h81);
+wire runtime_error;
+always @(posedge clk_sys) begin
+    old_verified <= mc_verified;
+    attach_reset <= 0;
+    if (RESET || status[27] || other_cart || mc_download || !mc_verified ||
+        !mc_calibrated || runtime_error) begin
+        attached <= 0;
+        if (attached) attach_reset <= 1;
+    end else if (mc_verified && !old_verified) begin
+        attached <= 1;
+        attach_reset <= 1;
+    end
+end
+assign mc_attached = attached && mc_verified && mc_calibrated;
+assign mc_attach_reset = attach_reset;
+wire [22:0] mapped_addr;
+wire mapped_wr_n, nvram_sel;
+wire mapper_reset_n = attached && !sys_reset && !attach_reset && !tv_reset;
+// Soft reset intentionally does not reset mapper bank registers.
+wire io2 = mc_bus_addr[15:10] == 6'b100110;
+wire io3 = mc_bus_addr[15:10] == 6'b100111;
+wire blk123 = !mc_bus_addr[15] && (mc_bus_addr[14] || mc_bus_addr[13]);
+wire blk5 = mc_bus_addr[15:13] == 3'b101;
+wire ram123 = mc_bus_addr[15:12] == 0 && mc_bus_addr[11:10] != 0;
+megacart mc_mapper (
+    .clk(clk_sys), .reset_n(mapper_reset_n),
+    .vic_commit(mc_cpu_step && mc_bus_sel),
+    .vic_addr(mc_bus_addr), .vic_wr_n(mc_bus_read),
+    .vic_io2_sel(io2), .vic_io3_sel(io3), .vic_blk123_sel(blk123),
+    .vic_blk5_sel(blk5), .vic_ram123_sel(ram123), .vic_data(mc_bus_data),
+    .mc_addr(mapped_addr), .mc_wr_n(mapped_wr_n), .mc_nvram_sel(nvram_sel),
+    .mc_soft_reset(mc_soft_reset)
+);
+// Volatile NVRAM only; persistence is a later stage.
+reg [7:0] nvram [0:8191];
+reg [7:0] nvram_data;
+integer nv_i;
+initial for (nv_i=0; nv_i<8192; nv_i=nv_i+1) nvram[nv_i]=0;
+always @(posedge clk_sys) begin
+    nvram_data <= nvram[mc_bus_addr[12:0]];
+    if (mapper_reset_n && mc_cpu_step && mc_bus_sel && nvram_sel && !mapped_wr_n)
+        nvram[mc_bus_addr[12:0]] <= mc_bus_data;
+end
+wire ram_access = mc_bus_sel && !nvram_sel &&
+                  (mc_bus_read || !mapped_wr_n);
+wire [7:0] runtime_data;
+(* keep *) wire [31:0] mc_stall_count;
+mc_runtime runtime_access (
+    .clk(clk_sys), .available(mc_calibrated), 
+    .enable(mapper_reset_n && !mc_soft_reset && !mc_download && !other_cart && !status[27]),
+    .access(ram_access), .write_enable(!mapped_wr_n),
+    .address(mapped_addr), .write_data(mc_bus_data),
+    .cpu_slot(mc_cpu_slot), .cpu_step(mc_cpu_step), .wait_cpu(mc_cpu_wait),
+    .read_data(runtime_data), .error(runtime_error), .stall_count(mc_stall_count),
+    .req_valid(run_req_valid), .req_write(run_req_write), .req_addr(run_req_addr),
+    .req_data(run_req_data), .req_ready(run_req_ready),
+    .rsp_valid(run_rsp_valid), .rsp_error(run_rsp_error), .rsp_data(run_rsp_data)
+);
+assign mc_cpu_data = nvram_sel ? nvram_data : runtime_data;
+`endif
+`endif
+`ifndef VIC20_MC_RUNTIME
+assign mc_attached = 0;
+assign mc_attach_reset = 0;
+assign mc_soft_reset = 0;
+assign mc_cpu_wait = 0;
+assign mc_cpu_data = 8'hff;
+`ifdef VIC20_MC_PSRAM
+assign run_req_valid = 0;
+assign run_req_write = 0;
+assign run_req_addr = 0;
+assign run_req_data = 0;
+`endif
+`endif
 
 ////////////////  LOADING  ////////////////////////
 
@@ -360,7 +456,10 @@ VIC20 VIC20
 (
 	.i_sysclk(clk_sys),
 	.i_sysclk_en(v20_en),
-	.i_reset(reset|tv_reset),
+	.i_reset(reset|tv_reset|mc_attach_reset|mc_soft_reset),
+	.i_extmem_en(mc_attached), .i_extmem_wait(mc_cpu_wait), .i_extmem_data(mc_cpu_data),
+	.o_extmem_sel(mc_bus_sel), .o_extmem_r_wn(mc_bus_read), .o_extmem_addr(mc_bus_addr),
+	.o_extmem_data(mc_bus_data), .o_cpu_slot(mc_cpu_slot), .o_cpu_step(mc_cpu_step),
 
 	//IEC
 	.atn_o(v20_iec_atn_o),
@@ -373,7 +472,7 @@ VIC20 VIC20
 	.i_fire(~joy[4]),
 
 	.i_ram_ext_ro(cart_blk & ~{5{status[11]}}),
-	.i_ram_ext(extram|cart_blk),
+	.i_ram_ext(mc_attached ? 5'b0 : (extram|cart_blk)),
 
 	.o_ce_pix(i_ce_pix),
 	.o_video_r(r),

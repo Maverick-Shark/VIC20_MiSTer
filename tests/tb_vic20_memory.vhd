@@ -27,7 +27,9 @@ begin
             i_center => "00", i_pal => '1', i_wide => '0',
             ps2_key => (others => '0'), tape_play => open, o_audio => open,
             cass_write => cassette_out, cass_read => '1', cass_motor => open, cass_sw => '1',
-            rom_std => '0', conf_clk => clk, conf_wr => conf_wr, conf_ai => conf_addr, conf_di => conf_data
+            rom_std => '0', conf_clk => clk, conf_wr => conf_wr, conf_ai => conf_addr, conf_di => conf_data,
+            o_extmem_sel => open, o_extmem_r_wn => open, o_extmem_addr => open,
+            o_extmem_data => open, o_cpu_slot => open, o_cpu_step => open
         );
 
     process
