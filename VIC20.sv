@@ -32,7 +32,11 @@ assign {UART_RTS, UART_TXD, UART_DTR} = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
  
-assign LED_USER  = ioctl_download | |led_disk | tape_led | mc_verified;
+`ifdef VIC20_MC_RUNTIME
+assign LED_USER = ioctl_download | |led_disk | tape_led | nv_dirty;
+`else
+assign LED_USER = ioctl_download | |led_disk | tape_led | mc_verified;
+`endif
 assign LED_DISK  = 0;
 assign LED_POWER = 0;
 assign BUTTONS   = 0;
@@ -71,13 +75,20 @@ assign {FB_PAL_CLK,FB_PAL_ADDR,FB_PAL_DOUT,FB_PAL_WR} = '0;
 `include "build_id.v" 
 parameter CONF_STR = {
 	"VIC20;;",
+`ifdef VIC20_MC_RUNTIME
+	"S1,D64G64,Mount #8;",
+	"S2,D64G64,Mount #9;",
+`else
 	"S0,D64G64,Mount #8;",
 	"S1,D64G64,Mount #9;",
+`endif
 	"-;",
 	"F1,PRGCRTCT?TAP,Load;",
 `ifdef VIC20_MC_PSRAM
 	`ifdef VIC20_MC_RUNTIME
-	"h4F2,ROM,Load MegaCart;",
+	"h4FS2,CRTROM,Load MegaCart;",
+	"h5RS,Save NVRAM;",
+	"h5OT,Autosave,Off,On;",
 	"RR,Reset & Detach Cartridge;",
 `else
 	"h4F2,ROM,Verify MegaCart ROM;",
@@ -225,26 +236,47 @@ wire  [7:0] ioctl_dout;
 wire [31:0] ioctl_file_ext;
 wire        forced_scandoubler;
 
-wire [31:0] sd_lba[2];
-wire  [5:0] sd_blk_cnt[2];
-wire  [1:0] sd_rd;
-wire  [1:0] sd_wr;
-wire  [1:0] sd_ack;
+// Keep the normal core's two-disk ABI. Runtime builds reserve slot 0 for FS2.
+`ifdef VIC20_MC_RUNTIME
+localparam integer DRIVE_BASE=1, VDNUM=3;
+`else
+localparam integer DRIVE_BASE=0, VDNUM=2;
+`endif
+wire [31:0] sd_lba[VDNUM];
+wire  [5:0] sd_blk_cnt[VDNUM];
+wire [VDNUM-1:0] sd_rd, sd_wr, sd_ack;
+wire [31:0] drive_lba[2];
+wire [5:0] drive_blk_cnt[2];
+wire [1:0] drive_rd, drive_wr, drive_ack;
+wire [7:0] drive_buff_din[2];
+wire [1:0] drive_img_mounted;
+wire nv_dirty, nv_writable;
+
 wire [13:0] sd_buff_addr;
 wire  [7:0] sd_buff_dout;
-wire  [7:0] sd_buff_din[2];
+wire  [7:0] sd_buff_din[VDNUM];
 wire        sd_buff_wr;
-wire  [1:0] img_mounted;
+wire [VDNUM-1:0] img_mounted;
 wire        img_readonly;
 wire [63:0] img_size;
 wire [31:0] drive_img_size = (|img_size[63:32]) ? 32'd0 : img_size[31:0];
+genvar drive_idx;
+generate for(drive_idx=0;drive_idx<2;drive_idx=drive_idx+1) begin: drive_slots
+    assign sd_lba[DRIVE_BASE+drive_idx]=drive_lba[drive_idx];
+    assign sd_blk_cnt[DRIVE_BASE+drive_idx]=drive_blk_cnt[drive_idx];
+    assign sd_rd[DRIVE_BASE+drive_idx]=drive_rd[drive_idx];
+    assign sd_wr[DRIVE_BASE+drive_idx]=drive_wr[drive_idx];
+    assign drive_ack[drive_idx]=sd_ack[DRIVE_BASE+drive_idx];
+    assign sd_buff_din[DRIVE_BASE+drive_idx]=drive_buff_din[drive_idx];
+    assign drive_img_mounted[drive_idx]=img_mounted[DRIVE_BASE+drive_idx];
+end endgenerate
 
 wire [21:0] gamma_bus;
 wire [35:0] ext_bus;
 assign ext_bus[32] = 1'b0;
 assign ext_bus[15:0] = 16'd0;
 
-hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
+hps_io #(.CONF_STR(CONF_STR), .VDNUM(VDNUM), .BLKSZ(1)) hps_io
 (
 	.clk_sys(clk_sys),
 	.HPS_BUS(HPS_BUS),
@@ -258,7 +290,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 	.video_rotated(1'b0),
 	.new_vmode(1'b0),
 	.EXT_BUS(ext_bus),
-	.status_menumask({11'd0,mc_calibrated,tap_loaded,en1080p,|vcrop,1'b0}),
+	.status_menumask({10'd0,nv_writable,mc_calibrated,tap_loaded,en1080p,|vcrop,1'b0}),
 	.forced_scandoubler(forced_scandoubler),
 	.gamma_bus(gamma_bus),
 
@@ -336,23 +368,30 @@ wire reset = sys_reset;
 wire mc_attach_reset;
 `ifdef VIC20_MC_RUNTIME
 `ifdef VIC20_MC_PSRAM
-reg attached = 0, old_verified = 0, attach_reset = 0;
+reg attached = 0, attach_reset = 0, attach_pending = 0;
+wire nv_session_ready, nv_wait, runtime_wait;
+(* keep *) wire nv_fault, nv_busy;
+reg old_save=0, old_osd=0;
+wire save_request = (status[28] && !old_save) || (status[29] && OSD_STATUS && !old_osd);
+always @(posedge clk_sys) begin old_save<=status[28]; old_osd<=OSD_STATUS; end
 wire mc_download = ioctl_download && ioctl_index[4:0] == 5'd2;
 wire other_cart = ioctl_download && (ioctl_index == 16'h41 || ioctl_index == 16'h81);
 wire runtime_error;
 always @(posedge clk_sys) begin
-    old_verified <= mc_verified;
     attach_reset <= 0;
+    if (mc_download) attach_pending <= 1;
+    if (RESET || status[27] || other_cart || runtime_error) attach_pending <= 0;
     if (RESET || status[27] || other_cart || mc_download || !mc_verified ||
-        !mc_calibrated || runtime_error) begin
+        !mc_calibrated || runtime_error || !nv_session_ready) begin
         attached <= 0;
         if (attached) attach_reset <= 1;
-    end else if (mc_verified && !old_verified) begin
+    end else if (attach_pending && mc_verified && nv_session_ready && !mc_download) begin
         attached <= 1;
+        attach_pending <= 0;
         attach_reset <= 1;
     end
 end
-assign mc_attached = attached && mc_verified && mc_calibrated;
+assign mc_attached = attached && mc_verified && mc_calibrated && nv_session_ready;
 assign mc_attach_reset = attach_reset;
 wire [22:0] mapped_addr;
 wire mapped_wr_n, nvram_sel;
@@ -372,16 +411,22 @@ megacart mc_mapper (
     .mc_addr(mapped_addr), .mc_wr_n(mapped_wr_n), .mc_nvram_sel(nvram_sel),
     .mc_soft_reset(mc_soft_reset)
 );
-// Volatile NVRAM only; persistence is a later stage.
-reg [7:0] nvram [0:8191];
-reg [7:0] nvram_data;
-integer nv_i;
-initial for (nv_i=0; nv_i<8192; nv_i=nv_i+1) nvram[nv_i]=0;
-always @(posedge clk_sys) begin
-    nvram_data <= nvram[mc_bus_addr[12:0]];
-    if (mapper_reset_n && mc_cpu_step && mc_bus_sel && nvram_sel && !mapped_wr_n)
-        nvram[mc_bus_addr[12:0]] <= mc_bus_data;
-end
+wire [7:0] nvram_data;
+assign sd_lba[0]=32'd0;
+assign sd_blk_cnt[0]=6'd31;
+mc_nvram nv_store (
+    .clk(clk_sys), .download(mc_download), .mounted(img_mounted[0]),
+    .readonly(img_readonly), .image_size(img_size),
+    .attached(mc_attached), .save_request(save_request),
+    .cpu_addr(mc_bus_addr[12:0]), .cpu_din(mc_bus_data),
+    .cpu_wr(mapper_reset_n && mc_cpu_step && mc_bus_sel && nvram_sel && !mapped_wr_n),
+    .cpu_dout(nvram_data), .cpu_wait(nv_wait), .session_ready(nv_session_ready),
+    .dirty(nv_dirty), .fault(nv_fault), .busy(nv_busy), .writable(nv_writable),
+    .sd_rd(sd_rd[0]), .sd_wr(sd_wr[0]), .sd_ack(sd_ack[0]),
+    .sd_other_ack(|drive_ack), .sd_buff_wr(sd_buff_wr),
+    .sd_buff_addr(sd_buff_addr), .sd_buff_dout(sd_buff_dout), .sd_buff_din(sd_buff_din[0])
+);
+assign mc_cpu_wait=runtime_wait || (nvram_sel && nv_wait);
 wire ram_access = mc_bus_sel && !nvram_sel &&
                   (mc_bus_read || !mapped_wr_n);
 wire [7:0] runtime_data;
@@ -391,7 +436,7 @@ mc_runtime runtime_access (
     .enable(mapper_reset_n && !mc_soft_reset && !mc_download && !other_cart && !status[27]),
     .access(ram_access), .write_enable(!mapped_wr_n),
     .address(mapped_addr), .write_data(mc_bus_data),
-    .cpu_slot(mc_cpu_slot), .cpu_step(mc_cpu_step), .wait_cpu(mc_cpu_wait),
+    .cpu_slot(mc_cpu_slot), .cpu_step(mc_cpu_step), .wait_cpu(runtime_wait),
     .read_data(runtime_data), .error(runtime_error), .stall_count(mc_stall_count),
     .req_valid(run_req_valid), .req_write(run_req_write), .req_addr(run_req_addr),
     .req_data(run_req_data), .req_ready(run_req_ready),
@@ -406,6 +451,8 @@ assign mc_attach_reset = 0;
 assign mc_soft_reset = 0;
 assign mc_cpu_wait = 0;
 assign mc_cpu_data = 8'hff;
+assign nv_dirty=1'b0;
+assign nv_writable=1'b0;
 `ifdef VIC20_MC_PSRAM
 assign run_req_valid = 0;
 assign run_req_write = 0;
@@ -629,7 +676,7 @@ c1541_multi #(.PARPORT(0)) c1541
 	.reset({reset|tv_reset | ~drive_mounted[1], reset|tv_reset | ~drive_mounted[0]}),
 	.ce(ce_c1541),
 
-	.img_mounted(img_mounted),
+	.img_mounted(drive_img_mounted),
 	.img_readonly(img_readonly),
 	.img_size(drive_img_size),
 
@@ -645,14 +692,14 @@ c1541_multi #(.PARPORT(0)) c1541
 
 	.clk_sys(clk_sys),
 
-	.sd_lba(sd_lba),
-	.sd_blk_cnt(sd_blk_cnt),
-	.sd_rd(sd_rd),
-	.sd_wr(sd_wr),
-	.sd_ack(sd_ack),
+	.sd_lba(drive_lba),
+	.sd_blk_cnt(drive_blk_cnt),
+	.sd_rd(drive_rd),
+	.sd_wr(drive_wr),
+	.sd_ack(drive_ack),
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
-	.sd_buff_din(sd_buff_din),
+	.sd_buff_din(drive_buff_din),
 	.sd_buff_wr(sd_buff_wr),
 	
 	.rom_addr(ioctl_addr[13:0]),
@@ -663,8 +710,8 @@ c1541_multi #(.PARPORT(0)) c1541
 
 reg [1:0] drive_mounted = 0;
 always @(posedge clk_sys) begin 
-	if(img_mounted[0]) drive_mounted[0] <= |drive_img_size;
-	if(img_mounted[1]) drive_mounted[1] <= |drive_img_size;
+	if(drive_img_mounted[0]) drive_mounted[0] <= |drive_img_size;
+	if(drive_img_mounted[1]) drive_mounted[1] <= |drive_img_size;
 end
 
 reg ce_c1541;

@@ -11,3 +11,6 @@ for test in runtime mapper; do
   iverilog -g2012 -Wall -s tb_mc_$test -o "$work/$test" rtl/mc_runtime.sv rtl/megacart.v tests/megacart/tb_mc_$test.sv
   vvp "$work/$test"
 done
+
+iverilog -g2012 -Wall -s tb_mc_nvram -o "$work/nvram" rtl/mc_nvram.sv tests/megacart/tb_mc_nvram.sv
+vvp "$work/nvram"
