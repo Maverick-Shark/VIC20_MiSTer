@@ -1,0 +1,22 @@
+# Candidate constraints: validate endpoint collections and exceptions in TimeQuest.
+foreach name {req_meta ack_meta cal_meta fail_meta dps_err_meta} {
+    set dst [get_registers *|mc_test|*|$name]
+    if {[get_collection_size $dst] == 0} {
+        set dst [get_registers *|mc_test|$name]
+    }
+    if {[get_collection_size $dst] == 0} { error "Missing MegaCart CDC endpoint $name" }
+    set_false_path -to $dst
+}
+set mc_req_src [get_registers {*|mc_test|transport|addr_hold[*] *|mc_test|transport|data_hold[*] *|mc_test|transport|write_hold}]
+set mc_req_dst [get_registers {*|mc_test|transport|p_addr[*] *|mc_test|transport|p_data[*] *|mc_test|transport|write_q}]
+set mc_rsp_src [get_registers {*|mc_test|transport|result_hold[*] *|mc_test|transport|error_hold}]
+set mc_rsp_dst [get_registers {*|mc_test|transport|rsp_data[*] *|mc_test|transport|rsp_error}]
+foreach name {mc_req_src mc_req_dst mc_rsp_src mc_rsp_dst} {
+    if {[get_collection_size [set $name]] == 0} { error "Missing MegaCart payload $name" }
+}
+set_max_delay 8.0 -from $mc_req_src -to $mc_req_dst
+set_max_delay 20.0 -from $mc_rsp_src -to $mc_rsp_dst
+set mc_capture [get_clocks {*|pll_mc_psram|*|counter[1].output_counter|divclk}]
+if {[get_collection_size $mc_capture] == 0} { error "Missing MegaCart capture PLL clock; inspect report_clocks" }
+set_false_path -from $mc_capture
+# Verify no clock-group exception masks the bundled data max-delay constraints.

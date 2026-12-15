@@ -32,7 +32,7 @@ assign {UART_RTS, UART_TXD, UART_DTR} = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
  
-assign LED_USER  = ioctl_download | |led_disk | tape_led;
+assign LED_USER  = ioctl_download | |led_disk | tape_led | mc_verified;
 assign LED_DISK  = 0;
 assign LED_POWER = 0;
 assign BUTTONS   = 0;
@@ -42,11 +42,13 @@ assign HDMI_FREEZE = 0;
 assign HDMI_BLACKOUT = 1'b0;
 assign HDMI_BOB_DEINT = 1'b0;
 
-// This core uses internal RAM and HPS DDR3L, not either QSPI PSRAM.
+// Chip 1 is enabled only in the experimental MegaCart diagnostic build.
+`ifndef VIC20_MC_PSRAM
 assign PSRAM_SCLK = 1'b0;
 assign PSRAM_CE_N = 1'b1;
 assign PSRAM_SIO_OUT = 4'b0;
 assign PSRAM_SIO_OE = 4'b0;
+`endif
 assign PSRAM2_SCLK = 1'b0;
 assign PSRAM2_CE_N = 1'b1;
 assign PSRAM2_SIO_OUT = 4'b0;
@@ -73,6 +75,9 @@ parameter CONF_STR = {
 	"S1,D64G64,Mount #9;",
 	"-;",
 	"F1,PRGCRTCT?TAP,Load;",
+`ifdef VIC20_MC_PSRAM
+	"h4F2,ROM,Verify MegaCart ROM;",
+`endif
 	"-;",
 	"h3RG,Tape Play/Pause;",
 	"h3RI,Tape Unload;",
@@ -203,6 +208,8 @@ wire        ioctl_download;
 wire [15:0] ioctl_index;
 wire        ioctl_wr;
 wire        ioctl_wait;
+wire tape_ioctl_wait, mc_ioctl_wait, mc_calibrated, mc_verified;
+assign ioctl_wait = tape_ioctl_wait | mc_ioctl_wait;
 wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
 wire [31:0] ioctl_file_ext;
@@ -241,7 +248,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 	.video_rotated(1'b0),
 	.new_vmode(1'b0),
 	.EXT_BUS(ext_bus),
-	.status_menumask({12'd0,tap_loaded,en1080p,|vcrop,1'b0}),
+	.status_menumask({11'd0,mc_calibrated,tap_loaded,en1080p,|vcrop,1'b0}),
 	.forced_scandoubler(forced_scandoubler),
 	.gamma_bus(gamma_bus),
 
@@ -274,6 +281,37 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2), .BLKSZ(1)) hps_io
 	.joystick_0(joya),
 	.joystick_1(joyb)
 );
+
+// Stage 1/2 only: ROM verification, not CPU cartridge attachment.
+`ifdef VIC20_MC_PSRAM
+wire mc_clk_ram, mc_clk_cap, mc_pll_locked;
+wire mc_phase_en, mc_phase_done, mc_updn;
+wire [4:0] mc_cntsel;
+(* keep *) wire mc_failed, mc_active;
+(* keep *) wire [26:0] mc_length;
+(* keep *) wire [63:0] mc_cal_status;
+pll_mc_psram pll_mc_psram (
+    .refclk(CLK_50M), .rst(1'b0), .locked(mc_pll_locked),
+    .outclk_0(mc_clk_ram), .outclk_1(mc_clk_cap),
+    .scanclk(CLK_50M), .phase_en(mc_phase_en), .phase_done(mc_phase_done),
+    .updn(mc_updn), .cntsel(mc_cntsel)
+);
+assign PSRAM_SCLK = mc_clk_ram;
+mc_psram_stage12 #(.PHASE_STEPS(20), .CAP_COUNTER(5'd1)) mc_test (
+    .clk_sys(clk_sys), .clk_ram(mc_clk_ram), .clk_cap(mc_clk_cap),
+    .scanclk(CLK_50M), .pll_locked(mc_pll_locked),
+    .phase_done(mc_phase_done), .phase_en(mc_phase_en), .updn(mc_updn), .cntsel(mc_cntsel),
+    .ce_n(PSRAM_CE_N), .sio_out(PSRAM_SIO_OUT), .sio_oe(PSRAM_SIO_OE), .sio_in(PSRAM_SIO_IN),
+    .download(ioctl_download && ioctl_index[4:0] == 5'd2),
+    .host_wr(ioctl_wr), .host_addr(ioctl_addr), .host_data(ioctl_dout),
+    .host_wait(mc_ioctl_wait), .calibrated(mc_calibrated), .verified(mc_verified),
+    .failed(mc_failed), .active(mc_active), .length(mc_length), .cal_status(mc_cal_status)
+);
+`else
+assign mc_ioctl_wait = 1'b0;
+assign mc_calibrated = 1'b0;
+assign mc_verified = 1'b0;
+`endif
 
 /////////////////  RESET  /////////////////////////
 
@@ -604,7 +642,7 @@ vic20_tape tape
 	.host_wr(ioctl_wr),
 	.host_addr(ioctl_addr),
 	.host_data(ioctl_dout),
-	.host_wait(ioctl_wait),
+	.host_wait(tape_ioctl_wait),
 	.version(tap_version),
 	.restart(tap_reset),
 	.autoplay(tap_autoplay),
