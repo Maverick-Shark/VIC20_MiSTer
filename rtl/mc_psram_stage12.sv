@@ -1,6 +1,9 @@
 // Single-chip PSRAM backend: verified ROM loader and optional CPU client.
 module mc_psram_stage12 #(
     parameter integer PHASE_STEPS = 20,
+    parameter [26:0] ROM_BYTES = 27'h200000,
+    parameter integer CAL_WORDS = 16,
+    parameter integer CAL_PASSES = 4,
     parameter [4:0] CAP_COUNTER = 5'd1
 )(
     input wire clk_sys, clk_ram, clk_cap, scanclk, pll_locked,
@@ -54,7 +57,8 @@ module mc_psram_stage12 #(
         end
     end
     // Template status bit 54 is the sticky phase-step timeout.
-    wire cal_error = cal_fail || dps_err_sync || cal_status[54] || cal_timeout;
+    wire cal_error = cal_fail || dps_err_sync || cal_status[54] || cal_timeout ||
+                     (cal_done && cal_status[62:55] == 8'd0);
     wire usable = cal_done && !cal_busy && !cal_error && !port_fault;
     (* async_reg = "true", preserve *) reg cal_meta, cal_sync;
     (* async_reg = "true", preserve *) reg fail_meta, fail_sync;
@@ -80,7 +84,7 @@ module mc_psram_stage12 #(
     );
     reg clk_det = 0;
     always @(posedge clk_cap) clk_det <= clk_ram;
-    psram_cal3 #(.CHIPS(1), .BASE_ADDR(23'h7ff000), .S(PHASE_STEPS)) cal (
+    psram_cal3 #(.CHIPS(1), .BASE_ADDR(23'h7ff000), .S(PHASE_STEPS), .N_WORDS(CAL_WORDS), .PASSES(CAL_PASSES)) cal (
         .clk(clk_ram), .rst_n(ram_reset_n), .recal(1'b0),
         .ready1(p_ready), .dout1(p_dout), .rd1(cal_rd), .we1(cal_we),
         .ready2(1'b0), .dout2(16'b0), .rd2(), .we2(),
@@ -122,7 +126,7 @@ module mc_psram_stage12 #(
         .allowed(usable), .p_ready(p_ready), .p_dout(p_dout), .p_addr(p_addr),
         .p_data(p_data), .p_rd(p_rd), .p_we(p_we), .fault(port_fault), .source_fault(source_fault)
     );
-    mc_rom_loader loader (
+    mc_rom_loader #(.ROM_BYTES(ROM_BYTES)) loader (
         .clk(clk_sys), .reset_n(sys_reset_n), .available(calibrated),
         .download(download), .host_wr(host_wr), .host_addr(host_addr),
         .host_data(host_data), .host_wait(host_wait), .verified(verified),

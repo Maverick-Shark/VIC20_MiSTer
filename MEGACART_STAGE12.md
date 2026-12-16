@@ -8,3 +8,6 @@ Calibration uses chip 1 only and scratch 0x7ff000; chip 2 is deselected. Verify 
 
 ## Verification
 Three static passes: ROM bounds/CRC/overlap, CDC/reset/timeouts/calibration status, and top-level source/placement/constraints. Run bash tests/megacart/run.sh (Icarus required), then quartus_sh --flow compile VIC20_ch96. Check actual hierarchy, PLL counters, placement post-flow results and TimeQuest exception precedence; verify bundled data paths remain constrained. The regression uses a transaction-level mock, not physical PSRAM; actual QPI model and hardware tests remain mandatory. No HDL simulator or Quartus available in review environment. No claim of passing HDL tests. HPS transfer pacing, calibration margin, cold/reload and PAL/NTSC on hardware remain unverified. Phase 3 CPU banking/timing, cartridge RAM and NVRAM are future stages.
+
+## Build update
+The dedicated PLL candidate is now committed. Use VIC20_ch96_mc_diag.qpf instead of modifying the standard QSF. See MEGACART_BUILD.md; the earlier manual generation instructions describe the historical implementation, not a current requirement.

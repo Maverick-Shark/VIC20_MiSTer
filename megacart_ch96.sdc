@@ -18,5 +18,12 @@ set_max_delay 8.0 -from $mc_req_src -to $mc_req_dst
 set_max_delay 20.0 -from $mc_rsp_src -to $mc_rsp_dst
 set mc_capture [get_clocks {*|pll_mc_psram|*|counter[1].output_counter|divclk}]
 if {[get_collection_size $mc_capture] == 0} { error "Missing MegaCart capture PLL clock; inspect report_clocks" }
-set_false_path -from $mc_capture
+set mc_cap_dst [get_registers {*|mc_test|psram1|sp1[*] *|mc_test|psram1|mn[*] *|mc_test|cal|det_q[0]}]
+if {[get_collection_size $mc_cap_dst] == 0} { error "Missing MegaCart capture retiming registers" }
+# Dynamic capture phase is characterized by calibration, not fixed STA.
+set_false_path -from $mc_capture -to $mc_cap_dst
+# Single-bit phase handshake synchronizer first stages only.
+set_false_path -to [get_registers {*|mc_test|cal|dd[0] *|mc_test|dps|rq[0]}]
+# DPS direction is held before/after request; constrain the bundled bit.
+set_max_delay 8.0 -from [get_registers {*|mc_test|cal|dps_req_up}] -to [get_registers {*|mc_test|dps|updn}]
 # Verify no clock-group exception masks the bundled data max-delay constraints.

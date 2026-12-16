@@ -1,10 +1,8 @@
-# Opt-in diagnostic build; do not modify template modules.
+# Shared source list for both dedicated MegaCart revisions; no sys modifications.
 if {![file isfile rtl/psram/pll_mc_psram.qip]} {
-    error "Generate the MegaCart DPS PLL with Quartus 17.1 first (MEGACART_STAGE12.md)"
+    error "Missing committed MegaCart PLL source"
 }
 set_global_assignment -name VERILOG_MACRO "VIC20_MC_PSRAM=1"
-# Enable CPU attachment only after the stage 1/2 diagnostic passes.
-#set_global_assignment -name VERILOG_MACRO "VIC20_MC_RUNTIME=1"
 set_global_assignment -name VERILOG_FILE rtl/megacart.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mc_runtime.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mc_nvram.sv

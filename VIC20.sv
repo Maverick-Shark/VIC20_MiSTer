@@ -324,7 +324,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(VDNUM), .BLKSZ(1)) hps_io
 	.joystick_1(joyb)
 );
 
-// Stage 1/2 only: ROM verification, not CPU cartridge attachment.
+// Dedicated PSRAM PLL; independent of the VIC20 PAL/NTSC PLL.
 `ifdef VIC20_MC_PSRAM
 wire mc_clk_ram, mc_clk_cap, mc_pll_locked;
 wire run_req_valid, run_req_write, run_req_ready, run_rsp_valid, run_rsp_error;
@@ -391,11 +391,12 @@ always @(posedge clk_sys) begin
         attach_reset <= 1;
     end
 end
-assign mc_attached = attached && mc_verified && mc_calibrated && nv_session_ready;
+assign mc_attached = attached && mc_verified && mc_calibrated && nv_session_ready &&
+                     !mc_download && !other_cart && !status[27] && !runtime_error;
 assign mc_attach_reset = attach_reset;
 wire [22:0] mapped_addr;
 wire mapped_wr_n, nvram_sel;
-wire mapper_reset_n = attached && !sys_reset && !attach_reset && !tv_reset;
+wire mapper_reset_n = mc_attached && !sys_reset && !attach_reset && !tv_reset;
 // Soft reset intentionally does not reset mapper bank registers.
 wire io2 = mc_bus_addr[15:10] == 6'b100110;
 wire io3 = mc_bus_addr[15:10] == 6'b100111;

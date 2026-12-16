@@ -1,0 +1,3 @@
+# Dedicated MegaCart diagnostic build.
+source VIC20_ch96.qsf
+source files_megacart_ch96.tcl

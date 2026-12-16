@@ -1,0 +1,4 @@
+# Dedicated MegaCart runtime build.
+source VIC20_ch96.qsf
+set_global_assignment -name VERILOG_MACRO "VIC20_MC_RUNTIME=1"
+source files_megacart_ch96.tcl
