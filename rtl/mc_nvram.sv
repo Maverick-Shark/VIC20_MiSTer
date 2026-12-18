@@ -12,7 +12,9 @@ module mc_nvram #(
     input wire [7:0] cpu_din,
     output wire [7:0] cpu_dout,
     output wire cpu_wait,
-    output reg session_ready=0, dirty=0, fault=0,
+    output reg session_ready=0,
+    output reg dirty=0,
+    output reg fault=0,
     output wire busy, writable,
     output wire sd_rd, sd_wr,
     input wire sd_ack, sd_other_ack, sd_buff_wr,
@@ -24,10 +26,10 @@ module mc_nvram #(
                LOAD_END=4'd4, SNAP_READ=4'd5, SNAP_WRITE=4'd6,
                SAVE_REQ=4'd7, SAVE_TX=4'd8, FAULT=4'd9;
     reg [3:0] state=IDLE;
+    // ZERO or LOAD_RX/LOAD_END fills the staging bank before it becomes live.
+    // An 8192-iteration power-up loop exceeds Quartus 17.1's synthesis limit.
     reg [7:0] bank0[0:8191], bank1[0:8191];
     reg live=0;
-    integer i;
-    initial for(i=0;i<8192;i=i+1) begin bank0[i]=0; bank1[i]=0; end
     reg prev_download=0, prev_mounted=0;
     wire start_download=download && !prev_download;
     wire mount_edge=mounted && !prev_mounted;
@@ -62,11 +64,16 @@ module mc_nvram #(
     wire [7:0] shadow_data=accept_byte ? sd_buff_dout :
                            state==ZERO ? 8'd0 : snapshot_byte;
     wire [12:0] live_read_addr=snapshotting ? index : cpu_addr;
-    assign cpu_dout=live ? bank1_q : bank0_q;
-    assign sd_buff_din=live ? bank0_q : bank1_q;
+    // Qualify synchronous reads across bank switches and snapshot completion.
+    // Neither port should expose unwritten RAM, even for an unsolicited read.
+    reg cpu_valid=0, save_valid=0;
+    assign cpu_dout=session_ready && cpu_valid ? snapshot_byte : 8'd0;
+    assign sd_buff_din=save_active && save_valid ? (live ? bank0_q : bank1_q) : 8'd0;
     // One synchronous read and one write per bank; compatible with M10K
     // inference. Snapshot read shares the live CPU read port while stalled.
     always @(posedge clk) begin
+        cpu_valid <= session_ready;
+        save_valid <= save_active;
         bank0_q <= bank0[live ? sd_buff_addr[12:0] : live_read_addr];
         bank1_q <= bank1[live ? live_read_addr : sd_buff_addr[12:0]];
         if(!live && live_write) bank0[cpu_addr]<=cpu_din;

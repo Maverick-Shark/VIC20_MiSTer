@@ -14,6 +14,19 @@ The QPI tests use a 32-byte image, four calibration words, one read pass, 3 ns s
 
 The template stays unchanged. For the video test and SV elaboration, `tests/check_projects.py` prepares temporary copies to handle HQ2x table initialization, procedural outputs and generate-block scope in the video and PS/2 paths. Passing those checks leaves the original Quartus inputs to be verified by fitting and board tests.
 
+### Check NVRAM synthesis
+
+Quartus 17.1 error 10106 came from an 8,192-iteration power-up loop in `mc_nvram`. The runtime now uses its clocked clear for an empty save and a full sequential load for an existing save. Both paths finish before switching banks. Keep the default Quartus loop limit.
+
+These optional checks reproduce the 5,000-iteration limit with YoWASP Yosys 0.72 and check Cyclone V memory mapping with native Yosys 0.52. They exercise only the NVRAM module.
+
+```sh
+yowasp-yosys -p 'read_slang -j 1 --unroll-limit 5000 --top mc_nvram rtl/mc_nvram.sv; hierarchy -check -top mc_nvram; check -assert'
+yosys -p 'read_verilog -sv rtl/mc_nvram.sv; synth_intel_alm -family cyclonev -top mc_nvram -noiopad -noclkbuf; check -assert; select -assert-count 16 t:MISTRAL_M10K'
+```
+
+In the Quartus Analysis & Synthesis report for `VIC20_ch96_mc`, check that `nv_store` elaborates and that both 8 KiB banks infer block RAM.
+
 ## Choose a project
 
 Use the repository root with Quartus 17.1 and Cyclone V support installed. Run the desired command on its own. Build the standard target first, then test the diagnostic target before using the runtime target.

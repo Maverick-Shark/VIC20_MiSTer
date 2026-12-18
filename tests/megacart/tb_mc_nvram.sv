@@ -24,10 +24,31 @@ task finish_save; begin
  sd_ack=1; sd_buff_addr=0; tick();
  sd_buff_addr=14'd8192; tick(); sd_ack=0; tick(); tick();
 end endtask
+// Exercise the clocked clear on both unwritten and previously used banks.
+task check_empty_mount;
+ integer n;
+ begin
+  sd_buff_addr=14'd8191;
+  mount(0,1);
+  for(n=0;n<8192;n=n+1) begin
+   if(session_ready!==0 || sd_rd!==0 || sd_wr!==0 || cpu_dout!==0 || sd_buff_din!==0)
+    $fatal(1,"premature NVRAM access while clearing byte %0d",n);
+   tick();
+  end
+  if(session_ready!==1 || writable!==1 || dirty!==0 || fault!==0 || cpu_dout!==0)
+   $fatal(1,"empty mount did not complete cleanly");
+  for(n=0;n<8192;n=n+1) begin
+   cpu_addr=n; tick();
+   if(cpu_dout!==8'd0 || sd_buff_din!==8'd0)
+    $fatal(1,"uninitialized or stale NVRAM at byte %0d",n);
+  end
+ end
+endtask
 integer i;
 initial begin
- tick(); mount(0,1); wait(session_ready); tick();
- if(!writable || dirty || fault) $fatal(1,"empty mount");
+ repeat(3) tick();
+ if(cpu_dout!==0 || sd_buff_din!==0 || session_ready!==0) $fatal(1,"power-up data exposed");
+ check_empty_mount();
  attached=1; put(13'h400,8'h55); if(!dirty) $fatal(1,"dirty");
  save(); sd_ack=1; sd_buff_addr=13'h400; tick(); tick();
  if(sd_buff_din!==8'h55) $fatal(1,"snapshot data");
@@ -42,6 +63,7 @@ initial begin
  sd_buff_wr=0; sd_ack=0; wait(session_ready); tick();
  cpu_addr=13'h456; tick(); tick();
  if(cpu_dout!==8'h0c || writable || dirty || fault) $fatal(1,"read-only load");
+ check_empty_mount();
  mount(8192,0); wait(sd_rd); tick(); sd_ack=1; tick();
  sd_buff_addr=0; sd_buff_wr=1; tick(); sd_buff_wr=0; sd_ack=0;
  wait(fault); tick(); if(session_ready || writable) $fatal(1,"short load");
