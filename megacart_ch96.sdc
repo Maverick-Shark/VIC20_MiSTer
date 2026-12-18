@@ -1,12 +1,21 @@
-# Candidate constraints: validate endpoint collections and exceptions in TimeQuest.
-foreach name {req_meta ack_meta cal_meta fail_meta dps_err_meta} {
-    set dst [get_registers *|mc_test|*|$name]
-    if {[get_collection_size $dst] == 0} {
-        set dst [get_registers *|mc_test|$name]
-    }
-    if {[get_collection_size $dst] == 0} { error "Missing MegaCart CDC endpoint $name" }
-    set_false_path -to $dst
+# Only the first stage of each functional synchronizer is asynchronous.
+foreach mc_path {transport|req_meta transport|ack_meta cal_meta dps_err_meta} {
+    set mc_dst [get_registers *|mc_test|$mc_path]
+    if {[get_collection_size $mc_dst] == 0} { error "Missing MegaCart CDC endpoint $mc_path" }
+    set_false_path -to $mc_dst
 }
+
+# The fail chain only drives the mc_failed diagnostic. Quartus may remove
+# both stages when it is unobserved. Keep the second stage timed if retained.
+set mc_fail_meta [get_registers -nowarn {*|mc_test|fail_meta}]
+set mc_fail_sync [get_registers -nowarn {*|mc_test|fail_sync}]
+if {([get_collection_size $mc_fail_meta] > 0) != ([get_collection_size $mc_fail_sync] > 0)} {
+    error "Incomplete MegaCart diagnostic synchronizer (fail_meta, fail_sync)"
+}
+if {[get_collection_size $mc_fail_meta] > 0} {
+    set_false_path -to $mc_fail_meta
+}
+
 set mc_req_src [get_registers {*|mc_test|transport|addr_hold[*] *|mc_test|transport|data_hold[*] *|mc_test|transport|write_hold}]
 set mc_req_dst [get_registers {*|mc_test|transport|p_addr[*] *|mc_test|transport|p_data[*] *|mc_test|transport|write_q}]
 set mc_rsp_src [get_registers {*|mc_test|transport|result_hold[*] *|mc_test|transport|error_hold}]

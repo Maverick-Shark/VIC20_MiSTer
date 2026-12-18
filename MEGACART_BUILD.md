@@ -8,7 +8,7 @@ From the checkout root run `bash tests/run.sh`. The tested tool versions are GHD
 
 1. GHDL runs the CPU with embedded memory and with delayed external responses. Verilator exercises the entire 2 MiB ROM loader on a generated pattern, then corrupts the final read on a second run.
 2. Icarus exercises TAP, the MegaCart mapper, runtime, NVRAM and the PSRAM transport. The host test drives the original `sys/hps_io.sv` through an 8 KiB load, a normal save and a wrong-direction transfer. Run `bash tests/megacart/run.sh` for the MegaCart portion alone.
-3. Icarus checks host loading, disk and RGB output. Tcl verifies project assignments and pyslang elaborates the SystemVerilog for the three Chameleon96 projects and the legacy DE10-Nano project. Intel primitives and VHDL units are black boxes in this step.
+3. Icarus checks host loading, disk and RGB output. Tcl verifies project assignments and exercises the MegaCart SDC with sample register names. Pyslang elaborates the SystemVerilog for the three Chameleon96 projects and the legacy DE10-Nano project. Intel primitives and VHDL units are black boxes in this step.
 
 The QPI tests use a 32-byte image, four calibration words, one read pass, 3 ns simulated clock skew and a behavioral phase model. For the 5.5 ns clock-to-output cases, the runner applies `tests/megacart/model-release.patch` to a temporary model copy. This lets the simulated chip release its pads on deselection while a delayed output is pending.
 
@@ -26,6 +26,12 @@ yosys -p 'read_verilog -sv rtl/mc_nvram.sv; synth_intel_alm -family cyclonev -to
 ```
 
 In the Quartus Analysis & Synthesis report for `VIC20_ch96_mc`, check that `nv_store` elaborates and that both 8 KiB banks infer block RAM.
+
+### Check MegaCart timing constraints
+
+The Quartus 17.1 Fitter report showed error 332000 (`Missing MegaCart CDC endpoint fail_meta`) followed by 332008 (`Read_sdc failed`) and 11802. The `fail_meta` and `fail_sync` registers feed only the `mc_failed` diagnostic. Synthesis can remove both when nothing observes it. If the pair survives, `megacart_ch96.sdc` applies a false path only to the first stage. A partial pair or a missing request, acknowledgement, calibration or DPS error synchronizer input still stops the build.
+
+Run `tclsh tests/megacart/check_sdc.tcl` to check these cases. On the next Quartus build, confirm that both SDC files load successfully and check the actual exceptions in TimeQuest. If a probe requires `mc_failed`, select the signal before synthesis and check the resulting register names.
 
 ## Choose a project
 
@@ -52,7 +58,7 @@ All three select `ch96_top` and part `5CSEBA6U19I7`. RBF generation and `output_
 
 1. Confirm that the standard build completes analysis, fitting, timing analysis and assembly. Check the resource report, generated clock names, temperature corners, unconstrained paths and all timing failures. Verify HDMI/OSD, fan, audio, keyboard, PAL/NTSC, expansion RAM, PRG, CRT, TAP and both drives.
 2. On the diagnostic build, check `rtl/psram/pll_mc_psram.v` against the installed Intel primitive. The requested clocks are 50 MHz reference, 640 MHz VCO and 128 MHz for each output. Confirm the capture counter is C1, initial phase about 1.171 ns, step about 195 ps and 20 steps per half-period. Inspect phase direction, lock and phase completion in hardware.
-3. Check that the post-flow script resolves all 14 chip 1 registers and reports placement and read skew. In TimeQuest, inspect `megacart_ch96.sdc` against actual names, including capture and synchronizer endpoints. Check the 8 ns request, 20 ns response and 8 ns direction limits remain effective after clock-group and false-path exceptions. Static Tcl tests check the declared assignments only.
+3. Check that the post-flow script resolves all 14 chip 1 registers and reports placement and read skew. In TimeQuest, inspect `megacart_ch96.sdc` against actual names, including capture and synchronizer endpoints. Check the 8 ns request, 20 ns response and 8 ns direction limits remain effective after clock-group and false-path exceptions.
 4. Capture `mc_cal_status`, `mc_calibrated`, `mc_active`, `mc_failed`, `mc_length` and `mc_verified`. Bits 9–0 give the eye length, 49–40 the margin, 54 the step timeout and 62–55 the phase detector toggle count. Measure cold power-on, reload from QPI, missing device, bad file sizes, retries after a core reload and both TV standards. Wait for verification to finish before starting another load.
 5. On the runtime build, check the mapper, cartridge writes, NVRAM, save reload after power cycling, simultaneous disk activity, reset and detach. Inspect `mc_stall_count` at each TV rate. Verify the file contents on disk. Check invalid mounts and interrupted saves with disposable data. The storage interface can require a core reload after a fault.
 

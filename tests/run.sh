@@ -42,6 +42,7 @@ echo 'Pass 3 | Host loading, disk, video and board integration'
 run_logged "${ivl[@]}" -s tb_loading -o "$work/loading" \
     tests/tb_loading.sv rtl/vic20_loader.sv rtl/iec_drive/{iecdrv_misc,c1541_track}.sv
 "$vvp" "$work/loading"
+tclsh tests/megacart/check_sdc.tcl
 echo 'Checking SV project sources and video with simulation-only template copies'
 python3 tests/check_projects.py "$work/compat"
 run_logged "${ivl[@]}" -s tb_video -o "$work/video" \
