@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-`include "ch96/memory.vh"
+`include "sys/memory.vh"
 
 module tb_tape;
 	reg clk = 0;

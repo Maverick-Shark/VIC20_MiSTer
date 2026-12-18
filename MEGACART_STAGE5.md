@@ -1,5 +1,7 @@
 # MegaCart stage 5 — experimental persistent NVRAM
 
+This historical report predates the dedicated runtime project. See [MEGACART_BUILD.md](MEGACART_BUILD.md) for the current build, save fault handling and verification procedure.
+
 Runtime builds use FS2 (raw 2 MiB ROM) and virtual disk 0 for the companion save; drives #8/#9 use slots 1/2. Normal and diagnostic builds retain slots 0/1. Verified against Maverick-Shark/Main_MiSTer_ch96 user_io.cpp: opensave mounts slot 0 before download ends, size 0 for a pre-created absent save. Existing files must be exactly 8192 bytes. A missing mount or invalid file prevents cartridge attachment. Empty save starts zeroed; confirm actual host behavior on hardware.
 
 Two 8 KiB FPGA banks allow atomic live-bank selection after a complete sequential load and stable save snapshots. Snapshot copy stalls only NVRAM CPU accesses for about 0.46 ms PAL; other CPU cycles and video continue. Changes after snapshot retain dirty status. Manual save is status bit 28; autosave on OSD opening is bit 29. User LED signals dirty in runtime mode. Host completion is not an explicit filesystem success acknowledgment. Back up saves before testing; save before switching cartridges, as a new successful load replaces live data. No automatic flush on detach or power loss. Interrupted storage transactions quarantine the NVRAM interface until core reload. Read-only existing saves are not written. Zero-length FS2 saves are assumed creatable as in Main; permission failures cannot be detected by the FPGA. 

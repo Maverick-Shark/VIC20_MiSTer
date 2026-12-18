@@ -1,5 +1,9 @@
 # VIC-20 on Chameleon96
 
+These are the original port notes. For the current projects, test dependencies
+and hardware checks, see [MEGACART_BUILD.md](MEGACART_BUILD.md). The standard
+project keeps both PSRAM ports idle. The two optional projects use chip 1.
+
 The port starts at `d45bfb3a8a69b9333146bd5fea4c794c82ac55a7` of
 Maverick-Shark/VIC20_MiSTer. At that revision, `VIC20.sv` drives the
 add-on `SDRAM_*` signals high-impedance. The core instantiates `ddram` for
@@ -73,9 +77,9 @@ physical user-port IEC, secondary SD interface and analog outputs have no
 board connections in this target. The port uses HPS SD and USB through the
 MiSTer host.
 
-## Three review passes
+## Original three review passes
 
-Run `tests/run.sh` with Icarus Verilog, GHDL and Tcl installed.
+The results below describe the initial port before the template synchronization.
 
 1. **CPU, RAM and ROM.** GHDL boots a synthetic 6502 program through the
    actual VIC-20, VIA and T65 RTL with a functional block-RAM model. It checks

@@ -154,7 +154,11 @@ module mc_nvram #(
                     end else begin index<=index+1'b1; state<=SNAP_READ; end
                 end
                 SAVE_REQ: if(sd_ack) begin state<=SAVE_TX; timer<=0; end
-                SAVE_TX: if(!sd_ack) begin
+                SAVE_TX: if(sd_ack && sd_buff_wr) begin
+                    // Both sector commands assert sd_ack and advance the address.
+                    // A host write cannot acknowledge a snapshot fetch.
+                    state<=FAULT; fault<=1; save_pending<=0;
+                end else if(!sd_ack) begin
                     // hps_io advances its buffer address once per byte fetched.
                     // This is transport completion, not a filesystem fsync ACK.
                     if(sd_buff_addr==14'd8192) begin

@@ -1,0 +1,27 @@
+--- a/sys/psram/sim/aps6404l_model.sv
++++ b/sys/psram/sim/aps6404l_model.sv
+@@ -263,16 +263,17 @@
+     // keeps dout deterministic instead of X. What matters for the fault is
+     // that the pad is no longer carrying device data - TOH_NS and this
+     // release path are what make CE# timing visible in simulation.
+-    always @(sio_drv or sio_en or ce_n) begin
+-        if (ce_n) begin
+-            #(TOH_NS);
+-            pad_drv <= IDLE_NS;
+-            pad_en  <= 1'b1;
+-        end else begin
++    always @(posedge ce_n) begin
++        #(TOH_NS);
++        pad_drv <= IDLE_NS;
++        pad_en <= 1'b1;
++    end
++    always @(sio_drv or sio_en or negedge ce_n) begin
++        if (!ce_n) begin
+             #(TACLK_NS);
+             if (!ce_n) begin
+                 pad_drv <= sio_drv;
+-                pad_en  <= sio_en;
++                pad_en <= sio_en;
+             end
+         end
+     end

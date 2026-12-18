@@ -191,7 +191,7 @@ always @(posedge CLK_50M) begin
 				end
 			3: begin
 					cfg_address <= 7;
-					cfg_data <= pald2 ? 3999921597 : 702796321;
+					cfg_data <= pald2 ? 32'd3999921597 : 32'd702796321;
 					cfg_write <= 1;
 				end
 			5: begin
