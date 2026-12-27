@@ -67,7 +67,6 @@ set_global_assignment -name VERILOG_MACRO "MISTER_CHAMELEON96=1"
 #set_global_assignment -name VERILOG_MACRO "PSRAM_CHAMELEON96=1"
 # Fan PWM is not connected in the reference wrapper.
 
-set_global_assignment -name SYSTEMVERILOG_FILE sys/ch96_top.sv
 set_global_assignment -name SDC_FILE VIC20_ch96.sdc
 
 source sys/pins_ch96.tcl
